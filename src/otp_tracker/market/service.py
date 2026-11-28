@@ -96,6 +96,8 @@ RESOLUTION_BUDGET_PER_MINUTE = 20
 _AUTH_RECHECK_SECONDS = 60.0
 _MIN_REFRESH_SECONDS = 5.0
 _MAX_REFRESH_SECONDS = 300.0
+#: §8.7: a quote older than this is "very stale" and drives the stale banner.
+_VERY_STALE_SECONDS = 900.0
 
 
 class LiveDataService:
@@ -380,6 +382,7 @@ class LiveDataService:
                 stale=stale,
                 total=len(targets),
                 received=received,
+                oldest_as_of=self._oldest_as_of(updates),
             )
         )
         return fetched, resolved_count, failed
@@ -388,7 +391,30 @@ class LiveDataService:
     async def _ensure_session(self, now: float) -> bool:
         """Check the gateway session; initialise the brokerage session if needed."""
         if self._auth is not None and now < self._next_auth_check:
-            return True
+            if self._auth.authenticated and self._auth.connected:
+                return True
+            if not self._auth.authenticated:
+                # Never poll quotes with a known-unauthenticated session (§8.2).
+                self._set_status(
+                    ConnectionStatus(
+                        state=ConnectionState.AUTH_REQUIRED,
+                        code=CODE_SESSION_REQUIRED,
+                        message="IB session not authenticated — log in to the gateway",
+                        detail=getattr(self._auth, "message", None),
+                        retry_in=max(0.0, self._next_auth_check - now),
+                        last_success_at=self._last_success.isoformat() if self._last_success else None,
+                    )
+                )
+                return False
+            self._set_status(
+                ConnectionStatus(
+                    state=ConnectionState.DEGRADED,
+                    code=CODE_GATEWAY_UNREACHABLE,
+                    message="IB session is not connected",
+                    detail=getattr(self._auth, "message", None),
+                )
+            )
+            return False
 
         auth = await self._run_blocking(self.adapter.auth_status)
         self._auth = auth
@@ -535,6 +561,7 @@ class LiveDataService:
         stale: int,
         total: int,
         received: datetime,
+        oldest_as_of: datetime | None = None,
     ) -> ConnectionStatus:
         stamp = received.strftime("%H:%M:%S")
         common = {
@@ -545,13 +572,19 @@ class LiveDataService:
             "updated_at": received.isoformat(),
             "last_success_at": self._last_success.isoformat() if self._last_success else None,
         }
-        if failed == 0 and stale == 0:
+        very_stale = (
+            oldest_as_of is not None
+            and (received - oldest_as_of).total_seconds() > _VERY_STALE_SECONDS
+        )
+        if failed == 0 and stale == 0 and not very_stale:
             prefix = "fixture data (no live IB)" if self._source == "fixture" else "IB LIVE"
             return ConnectionStatus(
                 state=ConnectionState.LIVE, message=f"{prefix} · updated {stamp}", **common
             )
         code = CODE_PARTIAL_BATCH if failed else CODE_STALE_DATA
         parts = []
+        if very_stale and oldest_as_of is not None:
+            parts.append(f"market data stale since {oldest_as_of.strftime('%H:%M:%S')}")
         if failed:
             parts.append(f"{failed} of {total} quote(s) failed")
         if stale:
@@ -561,6 +594,20 @@ class LiveDataService:
         return ConnectionStatus(
             state=ConnectionState.DEGRADED, code=code, message=" · ".join(parts), **common
         )
+
+    @staticmethod
+    def _oldest_as_of(updates: Mapping[str, MarketState]) -> datetime | None:
+        values: list[datetime] = []
+        for market in updates.values():
+            stamp = getattr(market, "as_of", None)
+            if not stamp:
+                continue
+            try:
+                parsed = datetime.fromisoformat(str(stamp))
+            except ValueError:
+                continue
+            values.append(parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc))
+        return min(values) if values else None
 
     def _handle_error(self, exc: IbError) -> None:
         now = self._clock()

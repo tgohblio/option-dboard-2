@@ -259,6 +259,17 @@ def test_snapshot_error_object_is_a_protocol_error() -> None:
         make_adapter(transport).snapshots([1], ["31"])
 
 
+def test_invalidate_contracts_forces_a_new_chain() -> None:
+    transport = FakeTransport(get_routes=resolution_routes())
+    adapter = make_adapter(transport)
+    adapter.resolve_option("AMD220715C00085000")
+    assert len(transport.calls) == 3
+
+    adapter.invalidate_contracts()
+    adapter.resolve_option("AMD220715C00085000")
+    assert len(transport.calls) == 6  # cache cleared -> chain repeated
+
+
 # ---------------------------------------------------------------- positions
 def test_positions_map_signed_shares() -> None:
     transport = FakeTransport(

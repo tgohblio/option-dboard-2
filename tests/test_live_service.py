@@ -180,7 +180,7 @@ def test_auth_required_blocks_all_quote_calls() -> None:
     target = QuoteTarget("row:7", "AMD220715C00085000", conid=730679583)
     adapter = FakeAdapter(auth=AuthStatus(authenticated=False, connected=False))
     sink = Sink([target])
-    service, _, _ = make_service(adapter, sink)
+    service, clock, _ = make_service(adapter, sink)
 
     result = asyncio.run(service.refresh_once())
 
@@ -190,6 +190,56 @@ def test_auth_required_blocks_all_quote_calls() -> None:
     assert status.state is ConnectionState.AUTH_REQUIRED
     assert status.code == CODE_SESSION_REQUIRED
     assert "log in" in status.message
+
+    # A second tick inside the 60s recheck window must stay quiet (§8.2: no 401 storms).
+    clock.now += 5
+    asyncio.run(service.refresh_once())
+    assert adapter.auth_calls == 1
+    assert adapter.snapshot_calls == 0
+    assert sink.statuses[-1].state is ConnectionState.AUTH_REQUIRED
+
+
+def test_fields_budget_stays_under_ib_limit() -> None:
+    from otp_tracker.market.service import DEFAULT_FIELDS, UNDERLYING_FIELDS
+
+    assert len(DEFAULT_FIELDS) == 19
+    assert len(set(DEFAULT_FIELDS)) == len(DEFAULT_FIELDS)
+    assert len(DEFAULT_FIELDS) <= 50
+    assert len(UNDERLYING_FIELDS) <= 50
+
+
+def test_batch_round_robins_past_one_hundred_conids() -> None:
+    from otp_tracker.market.service import MAX_LEGS_PER_TICK
+
+    sink = Sink([])
+    service, _, _ = make_service(FakeAdapter(), sink)
+    conid_map = {conid: [QuoteTarget(f"row:{conid}", f"X{conid}")] for conid in range(150)}
+
+    first = service._batch(conid_map)
+    second = service._batch(conid_map)
+    third = service._batch(conid_map)
+
+    assert len(first) == MAX_LEGS_PER_TICK == 100
+    assert first[0] == 0
+    assert second[0] == 100
+    assert len(second) == 100
+    assert second[-1] == 49 and second[50] == 0
+    assert third[0] == 50  # cursor wrapped: 50..149 then 0..49
+    assert set(first) | set(second) == set(range(150))
+
+
+def test_very_stale_quote_reports_the_oldest_timestamp() -> None:
+    stale_ms = int((WALL - 7_200) * 1000)
+    target = QuoteTarget("row:7", "AMD220715C00085000", conid=730679583)
+    adapter = FakeAdapter(quotes={730679583: quote(730679583, _updated=stale_ms)})
+    sink = Sink([target])
+    service, _, _ = make_service(adapter, sink)
+
+    asyncio.run(service.refresh_once())
+
+    message = sink.statuses[-1].message
+    assert message.startswith("market data stale since ")
+    assert "stale quote(s)" in message
 
 
 def test_rate_limit_sets_a_cooldown_and_stops_calling_out() -> None:
