@@ -23,11 +23,14 @@ __all__ = [
     "QuoteParseError",
     "QuoteSnapshot",
     "VisibleQuote",
+    "MarketState",
+    "StockLeg",
     "Leg",
     "RollPair",
     "RollLedger",
     "PositionBlock",
     "Portfolio",
+    "StrategyGroup",
     "MonthlyPnlEntry",
     "MonthlyMonth",
     "MonthlyLedger",
@@ -169,6 +172,54 @@ class VisibleQuote:
 
 
 @dataclass
+class MarketState:
+    """Per-leg market cache and provenance — the store-v2 ``market`` object.
+
+    Persisted alongside the leg so a restart can render values before the first
+    refresh.  ``state`` is one of :data:`otp_tracker.legs.QUOTE_STATES`; on boot a
+    persisted ``LIVE``/``DELAYED`` value is relabelled ``CACHED`` by the store
+    migration so stale numbers are never presented as live.
+
+    ``error`` carries a sanitized code/message only — never a token or a URL
+    containing credentials.
+    """
+
+    conid: int | None = None
+    multiplier: int = 100
+    mark: float | None = None
+    bid: float | None = None
+    ask: float | None = None
+    last: float | None = None
+    bid_size: float | None = None
+    ask_size: float | None = None
+    underlying_price: float | None = None
+    underlying_conid: int | None = None
+    iv: float | None = None
+    delta: float | None = None
+    gamma: float | None = None
+    theta: float | None = None
+    vega: float | None = None
+    open_interest: float | None = None
+    quality: str | None = None  # raw IBKR field 6509
+    state: str = "ENTRY"
+    as_of: str | None = None  # ISO-8601 UTC, exchange timestamp
+    received_at: str | None = None  # ISO-8601 UTC, local receipt
+    source: str = "cache"  # ib | fixture | cache | manual
+    error: str | None = None
+
+
+@dataclass
+class StockLeg:
+    """The stock side of a covered call / stock-backed group (lives on the group)."""
+
+    symbol: str  # underlying ticker, e.g. "AMD"
+    shares: float  # signed; >0 long stock, <0 short stock
+    entry_price: float  # cost basis per share
+    mark: float | None = None
+    conid: int | None = None
+
+
+@dataclass
 class Leg:
     """One data row of the ``Open Trades`` sheet."""
 
@@ -180,6 +231,7 @@ class Leg:
     action_note: str | None = None
     quote: QuoteSnapshot = field(default_factory=QuoteSnapshot)
     visible: VisibleQuote = field(default_factory=VisibleQuote)
+    market: MarketState = field(default_factory=MarketState)
     has_ev_column: bool = False
     purple_cells: list[str] = field(default_factory=list)
     extra_cells: dict[str, object] = field(default_factory=dict)
@@ -339,6 +391,27 @@ class Portfolio:
             if block.row_start <= row <= block.row_end:
                 return block
         return None
+
+
+@dataclass
+class StrategyGroup:
+    """A user-created, persisted grouping of option legs (+ optional stock leg).
+
+    Independent of :class:`PositionBlock`: a block is the workbook's own strategy
+    column, a ``StrategyGroup`` is the selection-based overlay the Strategies
+    screen builds.  ``leg_ids`` are stable ``row:<sheet_row>`` ids, so membership
+    never depends on list positions.
+    """
+
+    id: str
+    name: str
+    template_id: str
+    leg_ids: list[str] = field(default_factory=list)
+    stock_leg: StockLeg | None = None
+    realized_pl: float = 0.0
+    notes: str = ""
+    created_at: str | None = None
+    updated_at: str | None = None
 
 
 @dataclass
