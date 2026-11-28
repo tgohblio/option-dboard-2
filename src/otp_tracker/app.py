@@ -15,12 +15,15 @@ import flet as ft
 from .app_state import get_state
 from .views.ledger_view import build_ledger_view
 from .views.positions_view import build_positions_view
+from .views.strategy_view import build_strategy_view
 from .views.summary_view import build_summary_view
 
 __all__ = ["build_app", "ROUTES"]
 
-ROUTES = ("/", "/summary", "/ledger")
-_TITLES = ("Positions", "Summary", "Ledger")
+#: Route order == rail destination order (architecture §10.1).
+ROUTES = ("/", "/strategies", "/summary", "/ledger")
+_TITLES = ("Positions", "Strategies", "Summary", "Ledger")
+_ROUTE_TO_INDEX = {route: index for index, route in enumerate(ROUTES)}
 
 
 def build_app(page: ft.Page) -> ft.Control:
@@ -37,16 +40,21 @@ def build_app(page: ft.Page) -> ft.Control:
                 icon=ft.Icons.TABLE_VIEW_OUTLINED, selected_icon=ft.Icons.TABLE_VIEW, label=_TITLES[0]
             ),
             ft.NavigationRailDestination(
-                icon=ft.Icons.QUERY_STATS_OUTLINED, selected_icon=ft.Icons.QUERY_STATS, label=_TITLES[1]
+                icon=ft.Icons.ACCOUNT_TREE_OUTLINED,
+                selected_icon=ft.Icons.ACCOUNT_TREE,
+                label=_TITLES[1],
             ),
             ft.NavigationRailDestination(
-                icon=ft.Icons.RECEIPT_LONG_OUTLINED, selected_icon=ft.Icons.RECEIPT_LONG, label=_TITLES[2]
+                icon=ft.Icons.QUERY_STATS_OUTLINED, selected_icon=ft.Icons.QUERY_STATS, label=_TITLES[2]
+            ),
+            ft.NavigationRailDestination(
+                icon=ft.Icons.RECEIPT_LONG_OUTLINED, selected_icon=ft.Icons.RECEIPT_LONG, label=_TITLES[3]
             ),
         ],
     )
 
     def navigate(route: str) -> None:
-        index = ROUTES.index(route) if route in ROUTES else 0
+        index = _ROUTE_TO_INDEX.get(route, 0)
         rail.selected_index = index
         content.content = _build_view(ROUTES[index], page)
         page.update()
@@ -70,6 +78,8 @@ def build_app(page: ft.Page) -> ft.Control:
 
 
 def _build_view(route: str, page: ft.Page) -> ft.Control:
+    if route == "/strategies":
+        return build_strategy_view(page)
     if route == "/summary":
         return build_summary_view(page)
     if route == "/ledger":
