@@ -207,7 +207,9 @@ def build_strategy_view(page: ft.Page) -> ft.Control:
     state.contract_table = table
 
     banner_slot = ft.Container(key="strategy-banner-slot")
-    selection_text = ft.Text("", key="selection-count", size=12, weight=ft.FontWeight.BOLD)
+    # ``selection-count`` is pinned to the group panel's summary (§10.4); the strip
+    # uses its own keys so ``page.get_control`` is never ambiguous.
+    selection_text = ft.Text("", key="selection-strip", size=12, weight=ft.FontWeight.BOLD)
     detail_text = ft.Text("", key="selection-detail", size=12, color=ft.Colors.GREY_700)
     status_line = ft.Text(state.status, key="strategy-status", size=12, color=ft.Colors.GREY_800)
 

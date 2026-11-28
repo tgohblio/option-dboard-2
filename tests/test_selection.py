@@ -161,7 +161,7 @@ def test_checkbox_toggle_updates_the_selection_strip(state):
     table.checkboxes["row:7"].on_change(None)
 
     assert current.selection == {"row:7"}
-    strip = _by_key(view, "selection-count")
+    strip = _by_key(view, "selection-strip")
     assert strip is not None and "1 leg(s) selected" in strip.value
 
 

@@ -94,7 +94,7 @@ def main() -> int:
     check("row tint", table.row_controls["row:7"].color, "#E8F0FE")
     check("row selected flag", table.row_controls["row:7"].selected, True)
     check("one flush per toggle", page.updates, updates_before + 1)
-    ok("strip reports the selection", "1 leg(s) selected" in text_of(root, "selection-count"))
+    ok("strip reports the selection", "1 leg(s) selected" in text_of(root, "selection-strip"))
 
     table.checkboxes["row:7"].on_change(None)
     check("toggle is idempotent (no duplicates)", state.selection, set())
