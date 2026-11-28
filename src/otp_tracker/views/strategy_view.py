@@ -188,12 +188,17 @@ def _open_ib_status(page: ft.Page, state: Any) -> None:
     except ModuleNotFoundError as exc:
         if (exc.name or "").rsplit(".", 1)[-1] != "ib_status_dialog":
             raise
-    else:
-        open_ib_status_dialog(page, service)
+        state.set_status("IB status dialog is delivered by the IB workstream (t_7c1db41c).")
+        page.update()
         return
 
-    state.set_status("IB status dialog is delivered by the IB workstream (t_7c1db41c).")
-    page.update()
+    if service is None:
+        # ``main()`` always builds the service; without it there is no live status
+        # to report (fixture-less tests and the pre-main boot path).
+        state.set_status("IB status unavailable — the live-data service is not running.")
+        page.update()
+        return
+    open_ib_status_dialog(page, service)
 
 
 def build_strategy_view(page: ft.Page) -> ft.Control:
@@ -218,7 +223,9 @@ def build_strategy_view(page: ft.Page) -> ft.Control:
 
         if selected:
             results = [resolve_leg_pnl(leg) for leg in selected]
-            known = [result.dollars for result in results if result.dollars is not None]
+            known = [
+                result.pnl_dollars for result in results if result.pnl_dollars is not None
+            ]
             if known:
                 text, _ = format_cell(sum(known), "money")
                 prefix = "" if len(known) == len(selected) else "≈"

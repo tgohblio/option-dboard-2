@@ -83,7 +83,9 @@ class AppState(GroupsMixin):
 
     # ------------------------------------------------------------------ data
     def payload(self) -> dict[str, Any]:
-        return store.make_payload(self.portfolio, self.ledger, self.source)
+        # Groups are part of the store-v2 payload; ``make_payload`` prunes nothing,
+        # so AppState must hand it the live list (§4.4).
+        return store.make_payload(self.portfolio, self.ledger, self.source, groups=self.groups)
 
     def blocks(self) -> list[PositionBlock]:
         return self.portfolio.blocks
@@ -402,6 +404,7 @@ def init_state(boot: BootResult, page: ft.Page | None = None) -> AppState:
         store=boot.store,
         source=boot.source,
         warnings=list(boot.warnings),
+        groups=list(getattr(boot, "groups", ()) or ()),
         page=page,
         status=_boot_status(boot),
     )

@@ -21,13 +21,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Callable, Iterable, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Sequence
 
 import flet as ft
 import flet_datatable2 as fdt
 
 from ..formatting import EMPTY, format_cell
 from ..legs import OptionLeg, index_by_id
+from ..pnl import leg_pnl
+
+if TYPE_CHECKING:  # pragma: no cover - typing only, avoids an import cycle at runtime
+    from ..pnl import LegPnl
 
 __all__ = [
     "COLUMNS",
@@ -122,52 +126,15 @@ def build_columns() -> list[fdt.DataColumn2]:
 # --------------------------------------------------------------------------- #
 # P/L resolution
 # --------------------------------------------------------------------------- #
-@dataclass(frozen=True)
-class _PnlView:
-    """The three facts the table needs from a leg's P/L."""
+def resolve_leg_pnl(leg: OptionLeg) -> "LegPnl":
+    """Per-leg P/L — ``pnl.leg_pnl`` is the single authority (§5.2, §5.4).
 
-    dollars: float | None
-    valuation: str
-    complete: bool
-
-
-def resolve_leg_pnl(leg: OptionLeg) -> _PnlView:
-    """Per-leg P/L, delegated to ``pnl.leg_pnl`` as soon as that module exists.
-
-    ``pnl.py`` belongs to the grouping workstream (t_d4dbbb51) and is the single
-    authority for valuation precedence and for the intrinsic fallback.  While it
-    is absent the table still has to render, so a minimal local valuation is used
-    — same formula as §5.2, ``(V - E) × signed_shares`` — and it is dropped the
-    moment the real module imports.  Never round here; display rounding only.
+    Kept as a named seam instead of calling ``pnl`` inline so the table, the
+    selection strip and any future widget all ask the same question in the same
+    place.  No valuation or arithmetic is duplicated here: the formula lives in
+    ``pnl.py`` and is covered by the workbook golden tests.
     """
-    try:
-        from ..pnl import leg_pnl as authoritative
-    except ModuleNotFoundError as exc:
-        if (exc.name or "").rsplit(".", 1)[-1] != "pnl":
-            raise
-    else:
-        result = authoritative(leg)
-        return _PnlView(
-            dollars=result.pnl_dollars,
-            valuation=result.valuation,
-            complete=result.complete,
-        )
-
-    value = leg.mark
-    valuation = leg.valuation
-    if value is None and leg.underlying_price is not None and leg.strike > 0:
-        if leg.right == "CALL":
-            value = max(0.0, leg.underlying_price - leg.strike)
-        else:
-            value = max(0.0, leg.strike - leg.underlying_price)
-        valuation = "INTRINSIC"
-    if leg.entry_price is None or value is None:
-        return _PnlView(dollars=None, valuation=valuation, complete=False)
-    return _PnlView(
-        dollars=(value - leg.entry_price) * leg.signed_shares,
-        valuation=valuation,
-        complete=True,
-    )
+    return leg_pnl(leg)
 
 
 # --------------------------------------------------------------------------- #
@@ -418,7 +385,7 @@ class ContractTableView:
         ask = _text(leg.ask, "money_simple", key=f"leg-ask-{leg_id}")
         last = _text(leg.last, "money_simple", key=f"leg-last-{leg_id}")
 
-        pl_text, pl_color = format_cell(pnl.dollars, "money")
+        pl_text, pl_color = format_cell(pnl.pnl_dollars, "money")
         pl = ft.Text(
             pl_text,
             key=f"leg-pl-{leg_id}",
@@ -565,7 +532,7 @@ class ContractTableView:
             for key, value in (("bid", leg.bid), ("ask", leg.ask), ("last", leg.last)):
                 text, color = format_cell(value, "money_simple")
                 _set_text(bound[key], text, color)
-            pl_text, pl_color = format_cell(pnl.dollars, "money")
+            pl_text, pl_color = format_cell(pnl.pnl_dollars, "money")
             _set_text(bound["pl"], pl_text, pl_color)
             src_label, src_color = _src_render(leg, valuation)
             _set_text(

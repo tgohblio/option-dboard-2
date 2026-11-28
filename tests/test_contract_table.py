@@ -81,11 +81,11 @@ def test_rendered_columns_carry_the_expected_values(view):
 
 def test_golden_pl_values_match_the_workbook():
     pnls = {leg.leg_id: resolve_leg_pnl(leg) for leg in project_portfolio(load_seed().portfolio)}
-    assert pnls["row:7"].dollars == pytest.approx(51.0)
-    assert pnls["row:8"].dollars == pytest.approx(-2701.0)
-    assert pnls["row:11"].dollars == pytest.approx(-1055.0)
-    assert pnls["row:12"].dollars == pytest.approx(810.0)
-    assert pnls["row:13"].dollars == pytest.approx(-180.0)
+    assert pnls["row:7"].pnl_dollars == pytest.approx(51.0)
+    assert pnls["row:8"].pnl_dollars == pytest.approx(-2701.0)
+    assert pnls["row:11"].pnl_dollars == pytest.approx(-1055.0)
+    assert pnls["row:12"].pnl_dollars == pytest.approx(810.0)
+    assert pnls["row:13"].pnl_dollars == pytest.approx(-180.0)
 
 
 # ------------------------------------------------------------------ checkboxes
