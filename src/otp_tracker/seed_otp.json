@@ -1,9 +1,9 @@
 {
-  "version": 1,
+  "version": 2,
   "source": {
     "file": "/home/xavier/Downloads/OTPTracker.xlsx",
     "sha256": "525d60cbfd87cfef2078c8bf068eddecdf632969fd8c148172f5c7519ba525cd",
-    "imported_at": "2026-11-01T15:40:13+08:00"
+    "imported_at": "2026-11-28T13:25:55+08:00"
   },
   "as_of_date": "2021-12-18",
   "blocks": [
@@ -110,6 +110,7 @@
             "ev": 1.08,
             "dte": 11.0
           },
+          "market": null,
           "has_ev_column": true,
           "purple_cells": [],
           "extra_cells": {
@@ -148,6 +149,7 @@
             "ev": 6.05,
             "dte": 38.0
           },
+          "market": null,
           "has_ev_column": true,
           "purple_cells": [],
           "extra_cells": {}
@@ -257,6 +259,7 @@
             "ev": 0.51,
             "dte": 8.0
           },
+          "market": null,
           "has_ev_column": true,
           "purple_cells": [],
           "extra_cells": {}
@@ -293,6 +296,7 @@
             "ev": 2.46,
             "dte": 106.0
           },
+          "market": null,
           "has_ev_column": true,
           "purple_cells": [],
           "extra_cells": {}
@@ -394,6 +398,7 @@
             "ev": 2.46,
             "dte": 106.0
           },
+          "market": null,
           "has_ev_column": true,
           "purple_cells": [
             "L",
@@ -433,6 +438,7 @@
             "ev": 1.17,
             "dte": 71.0
           },
+          "market": null,
           "has_ev_column": true,
           "purple_cells": [
             "L",
@@ -488,6 +494,7 @@
             "ev": 1.17,
             "dte": 71.0
           },
+          "market": null,
           "has_ev_column": false,
           "purple_cells": [
             "L",
@@ -529,6 +536,7 @@
             "ev": 1.17,
             "dte": 71.0
           },
+          "market": null,
           "has_ev_column": false,
           "purple_cells": [
             "L",
@@ -570,6 +578,7 @@
             "ev": 1.17,
             "dte": 71.0
           },
+          "market": null,
           "has_ev_column": false,
           "purple_cells": [
             "L",
@@ -583,6 +592,7 @@
       ]
     }
   ],
+  "strategy_groups": [],
   "ledger": {
     "months": [
       {

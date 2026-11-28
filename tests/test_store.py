@@ -100,7 +100,7 @@ def test_payload_keeps_blank_entry_prices_extra_cells_and_purple(seed_payload):
 
 def test_portfolio_to_payload_has_version_and_no_legacy_keys(seed_payload):
     payload = portfolio_to_payload(portfolio_from_payload(seed_payload))
-    assert payload["version"] == 1
+    assert payload["version"] == 2
     assert isinstance(payload["blocks"], list)
     assert "ledger" not in payload  # added by make_payload
     assert "source" in payload
@@ -149,7 +149,7 @@ def test_save_is_atomic_and_leaves_only_the_store_file(tmp_path, seed_payload):
     payload = make_payload(portfolio_from_payload(seed_payload), MonthlyLedger())
     store.save_payload(payload)
     assert store.path.is_file()
-    assert json.loads(store.path.read_text(encoding="utf-8"))["version"] == 1
+    assert json.loads(store.path.read_text(encoding="utf-8"))["version"] == 2
     leftovers = [p.name for p in store.path.parent.iterdir() if p.name != store.path.name]
     assert leftovers == []
 
@@ -159,7 +159,7 @@ def test_save_is_atomic_and_leaves_only_the_store_file(tmp_path, seed_payload):
     [
         "not json at all",
         "[1, 2, 3]",
-        json.dumps({"version": 2, "blocks": []}),
+        json.dumps({"version": 3, "blocks": []}),
         json.dumps({"version": 1}),
         json.dumps({"version": 1, "blocks": "nope"}),
     ],

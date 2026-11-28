@@ -158,7 +158,7 @@ def test_new_leg_defaults(state):
 def test_payload_contains_portfolio_and_ledger(state, seed_payload):
     current, _ = state
     payload = current.payload()
-    assert payload["version"] == 1
+    assert payload["version"] == 2
     assert len(payload["blocks"]) == 4
     assert payload["ledger"] == seed_payload["ledger"]
 
