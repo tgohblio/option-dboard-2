@@ -245,6 +245,45 @@ def test_group_totals_strip_counts_groups_and_legs(panel):
     assert "Live legs 0/5" in strip
 
 
+def test_covered_call_with_stock_flows_through_the_panel(panel):
+    current, _page, root = panel
+    _select(current, "row:7")  # .AMD220715C85 short call
+    form = current.group_panel
+    form.template_dropdown.value = "covered_call"
+    form._on_template_change()
+    form.name_field.value = "AMD Covered Call"
+    form._on_name_change()
+    form.cc_shares.value = "100"
+    form.cc_basis.value = "78.21"
+    form.cc_mark.value = "84.12"
+    form.refresh()
+
+    assert by_key(root, "cc-coverage").value == "Covered 1.00×"
+    by_key(root, "group-create").on_click(None)
+
+    group = current.groups[0]
+    assert group.template_id == "covered_call"
+    assert group.stock_leg is not None and group.stock_leg.shares == 100.0
+    # K=85, B=78.21, E=1.02 → 679 + 102 profit; 7,821 − 102 risk; break-even 77.19.
+    assert by_key(root, f"group-risk-max_profit-{group.id}").value == "max profit 781.00"
+    assert by_key(root, f"group-risk-max_loss-{group.id}").value == "max loss 7,719.00"
+    assert by_key(root, f"group-risk-break_even-{group.id}").value == "break even 77.19"
+    assert "UNCOVERED_CALL" not in joined_text(by_key(root, f"group-card-{group.id}"))
+
+
+def test_csp_preview_shows_collateral_and_max_loss(panel):
+    current, _page, root = panel
+    _select(current, "row:12")  # .QQQ220330P318 short 10 puts, E 1.98
+    form = current.group_panel
+    form.template_dropdown.value = "csp"
+    form._on_template_change()
+
+    preview = by_key(root, "csp-preview").value
+    assert "Collateral $318,000.00" in preview
+    assert "max loss $316,020.00" in preview
+    assert "break-even 316.02" in preview
+
+
 def test_pruned_group_disappears_from_the_panel(panel):
     current, _page, root = panel
     group = _create(current, root, template="custom", name="Bag", legs=["row:7"])
