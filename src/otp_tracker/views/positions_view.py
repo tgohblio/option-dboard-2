@@ -45,6 +45,41 @@ def _confirm(page: ft.Page, title: str, message: str, on_confirm) -> None:
     page.show_dialog(dialog)
 
 
+def _import_confirmation(path: str) -> str:
+    """Confirmation copy for a workbook import (architecture §4.4 rule 5).
+
+    Row identity changes with the imported portfolio, so persisted strategy
+    groups cannot be carried over; the dialog has to say so before replacing.
+    """
+    return (
+        f"Import {path}? This replaces the current portfolio and ledger in the app "
+        "store, and clears all strategy groups (row identity changes)."
+    )
+
+
+async def apply_workbook_import(state, page: ft.Page, path: str) -> None:
+    """Import ``path`` into ``state``: replace the dataset, save, refresh.
+
+    Groups and the selection are cleared as part of the swap; the failure path
+    leaves the current data untouched.
+    """
+    state.set_status(f"Importing {path}…")
+    page.update()
+    try:
+        result = await asyncio.to_thread(excel_io.import_workbook, path)
+    except excel_io.WorkbookImportError as exc:
+        state.set_status(f"Import failed: {exc}")
+        page.update()
+        return
+    state.replace_portfolio(result.portfolio, result.ledger, result.source, result.warnings)
+    state.touch()
+    await state.save_async(silent=True)
+    message = f"Imported {len(state.legs())} legs / {len(state.blocks())} blocks"
+    if result.warnings:
+        message += f" — {result.warnings[0]}"
+    state.refresh(message)
+
+
 def build_positions_view(page: ft.Page):
     state = get_state()
 
@@ -144,8 +179,11 @@ def build_positions_view(page: ft.Page):
 
         def do_delete() -> None:
             row = leg.sheet_row
+            status_before = state.status
             state.remove_leg(leg)
-            state.touch(f"Deleted row {row}")
+            # ``remove_leg`` reports a strategy group it emptied (§6.3 rule 4);
+            # only fall back to the plain row message when it did not.
+            state.touch(None if state.status != status_before else f"Deleted row {row}")
             state.refresh()
 
         _confirm(
@@ -185,35 +223,14 @@ def build_positions_view(page: ft.Page):
             return
 
         def do_import() -> None:
-            page.run_task(run_import, path)
+            page.run_task(apply_workbook_import, state, page, path)
 
         _confirm(
             page,
             "Replace current data?",
-            f"Import {path}? This replaces the current portfolio and ledger in the app store.",
+            _import_confirmation(path),
             do_import,
         )
-
-    async def run_import(path: str) -> None:
-        state.set_status(f"Importing {path}…")
-        page.update()
-        try:
-            result = await asyncio.to_thread(excel_io.import_workbook, path)
-        except excel_io.WorkbookImportError as exc:
-            state.set_status(f"Import failed: {exc}")
-            page.update()
-            return
-        state.portfolio = result.portfolio
-        state.ledger = result.ledger
-        state.source = result.source
-        state.warnings = list(result.warnings)
-        state.selected_leg = None
-        state.touch()
-        await state.save_async(silent=True)
-        message = f"Imported {len(state.legs())} legs / {len(state.blocks())} blocks"
-        if result.warnings:
-            message += f" — {result.warnings[0]}"
-        state.refresh(message)
 
     def on_export(e) -> None:
         page.run_task(export_clicked)

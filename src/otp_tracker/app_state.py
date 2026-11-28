@@ -138,6 +138,52 @@ class AppState(GroupsMixin):
         if self.selected_leg is leg:
             self.selected_leg = None
         self._prune_selection()
+        self._prune_groups_after_removal()
+
+    def _prune_groups_after_removal(self) -> None:
+        """Drop the deleted leg from every group; report groups left empty (§6.3.4).
+
+        ``prune_groups`` removes emptied groups from ``self.groups``, so the names
+        are captured first and only the ids it actually removed are reported.
+        """
+        current_ids = self.leg_ids()
+        stale = [
+            (group.id, group.name)
+            for group in self.groups
+            if any(leg_id not in current_ids for leg_id in group.leg_ids)
+        ]
+        if not stale:
+            return
+        removed = set(self.prune_groups(current_ids))
+        names = ", ".join(
+            f"\u201c{name}\u201d" for group_id, name in stale if group_id in removed
+        )
+        if names:
+            self.set_status(f"Group(s) {names} removed: they had no remaining legs.")
+        self.touch()
+
+    def replace_portfolio(
+        self,
+        portfolio: Portfolio,
+        ledger: MonthlyLedger,
+        source: dict[str, Any] | None = None,
+        warnings: Iterable[str] = (),
+    ) -> None:
+        """Swap the whole dataset (workbook import, architecture §4.4 rule 5).
+
+        Row identity changes with the new portfolio, so every strategy group and
+        the ephemeral selection/group-edit UI state are dropped instead of being
+        left dangling until the next boot.
+        """
+        self.portfolio = portfolio
+        self.ledger = ledger
+        self.source = source
+        self.warnings = list(warnings)
+        self.selected_leg = None
+        self.groups = []
+        self.expanded_group_ids = set()
+        self.group_edit_id = None
+        self.clear_selection()
 
     def new_leg(self, **kwargs: Any) -> Leg:
         row = self.next_row()
