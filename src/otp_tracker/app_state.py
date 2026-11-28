@@ -12,13 +12,30 @@ import asyncio
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable, Mapping
 
 import flet as ft
 
 from . import calculations, store
-from .models import Leg, MonthlyLedger, Portfolio, PositionBlock
+from .legs import OptionLeg, index_by_id, leg_id_for, project_portfolio
+from .models import Leg, MarketState, MonthlyLedger, Portfolio, PositionBlock, StrategyGroup
 from .store import BootResult, DataSourceError, Store
+
+try:  # pragma: no cover - the normal path once the grouping workstream lands
+    from .groups_state import GroupsMixin  # type: ignore[assignment]
+except ModuleNotFoundError as _missing_groups:  # noqa: N816 - module-level probe
+    # ``groups_state.py`` belongs to t_d4dbbb51.  Before it lands the Strategies
+    # screen still needs a base class and an empty ``groups`` list, so declare the
+    # mixin's annotations here; the real implementation replaces this silently.
+    if (_missing_groups.name or "").rsplit(".", 1)[-1] != "groups_state":
+        raise
+
+    class GroupsMixin:  # type: ignore[no-redef]
+        """Type-only stand-in used until ``groups_state.py`` exists."""
+
+        groups: list[StrategyGroup]
+        selection: set[str]
+
 
 __all__ = ["AppState", "init_state", "get_state", "DataSourceError"]
 
@@ -26,7 +43,7 @@ _AUTOSAVE_DELAY = 0.5
 
 
 @dataclass
-class AppState:
+class AppState(GroupsMixin):
     portfolio: Portfolio
     ledger: MonthlyLedger
     store: Store
@@ -38,6 +55,18 @@ class AppState:
     status: str = "Ready"
     changed_since_save: bool = False
 
+    # strategy groups (persisted) + ephemeral checkbox selection (§3.3, §7)
+    groups: list[StrategyGroup] = field(default_factory=list)
+    selection: set[str] = field(default_factory=set)
+    selection_revision: int = 0
+    group_edit_id: str | None = None
+    expanded_group_ids: set[str] = field(default_factory=set)
+
+    # live-data mirrors, written by the MarketSink wrapper (t_7c1db41c)
+    market_status: Any = None
+    market_loading: bool = True
+    market_mode: str = ""
+
     page: ft.Page | None = None
     navigate: Any = None  # callable(route) injected by the shell
 
@@ -45,6 +74,8 @@ class AppState:
     grid: Any = None
     status_text: Any = None
     totals: dict[str, Any] = field(default_factory=dict)
+    contract_table: Any = None  # ContractTableView on the Strategies route
+    strategy_refresh: Any = None  # callable() that re-renders strip + banner
 
     _autosave_pending: bool = False
     _autosave_running: bool = False
@@ -90,6 +121,7 @@ class AppState:
             self.portfolio.blocks.append(target)
         target.legs.append(leg)
         target.row_end = max(target.row_end, leg.sheet_row)
+        self._prune_selection()
         return target
 
     def remove_leg(self, leg: Leg) -> None:
@@ -103,6 +135,7 @@ class AppState:
             block.row_end = max(item.sheet_row for item in block.legs)
         if self.selected_leg is leg:
             self.selected_leg = None
+        self._prune_selection()
 
     def new_leg(self, **kwargs: Any) -> Leg:
         row = self.next_row()
@@ -110,6 +143,138 @@ class AppState:
         for key, value in kwargs.items():
             setattr(leg, key, value)
         return leg
+
+    # --------------------------------------------------- normalized projections
+    def projected_legs(self) -> list[OptionLeg]:
+        """Every leg as a normalized :class:`OptionLeg`, in table (sheet) order."""
+        return project_portfolio(self.portfolio)
+
+    def projected_index(self) -> dict[str, OptionLeg]:
+        """``leg_id -> OptionLeg`` for the current portfolio."""
+        return index_by_id(self.projected_legs())
+
+    def leg_ids(self) -> set[str]:
+        return {leg_id_for(leg) for leg in self.portfolio.all_legs()}
+
+    def leg_by_id(self, leg_id: str) -> Leg | None:
+        for leg in self.portfolio.all_legs():
+            if leg_id_for(leg) == leg_id:
+                return leg
+        return None
+
+    def group_name_for(self, leg_id: str) -> str | None:
+        """Name of the group owning ``leg_id``, or ``None``.
+
+        Works with or without ``groups_state.GroupsMixin``: when the mixin has
+        landed its ``group_for_leg`` is authoritative, otherwise the raw
+        ``groups`` list is scanned.
+        """
+        getter = getattr(self, "group_for_leg", None)
+        if callable(getter):
+            group = getter(leg_id)
+            return None if group is None else getattr(group, "name", None)
+        for group in self.groups:
+            if leg_id in group.leg_ids:
+                return group.name
+        return None
+
+    def is_grouped(self, leg_id: str) -> bool:
+        return self.group_name_for(leg_id) is not None
+
+    # ------------------------------------------------ selection (architecture §7)
+    def toggle_selection(self, leg_id: str) -> bool:
+        """Flip membership of ``leg_id`` and return the new membership.
+
+        Unknown, unresolved and already-grouped ids are ignored (the checkbox is
+        disabled for them anyway); the returned flag lets the handler write the
+        authoritative value back into the control instead of trusting the widget.
+        """
+        option = self.projected_index().get(leg_id)
+        if option is None:
+            return leg_id in self.selection
+        if option.valuation == "UNRESOLVED" or self.is_grouped(leg_id):
+            return leg_id in self.selection
+        if leg_id in self.selection:
+            self.selection.discard(leg_id)
+        else:
+            self.selection.add(leg_id)
+        self.selection_revision += 1
+        return leg_id in self.selection
+
+    def set_selection(self, leg_ids: Iterable[str]) -> None:
+        """Replace the selection, dropping ids that no longer exist.
+
+        Grouped legs are accepted on purpose: editing a group pre-checks its own
+        members, and the ownership check happens in ``GroupsMixin.create_group``.
+        """
+        valid = self.leg_ids()
+        self.selection = {leg_id for leg_id in leg_ids if leg_id in valid}
+        self.selection_revision += 1
+
+    def clear_selection(self) -> None:
+        if self.selection:
+            self.selection = set()
+        self.selection_revision += 1
+
+    def selected_legs(self) -> list[OptionLeg]:
+        """Selected legs projected in table order (never in set iteration order)."""
+        if not self.selection:
+            return []
+        return [leg for leg in self.projected_legs() if leg.leg_id in self.selection]
+
+    def _prune_selection(self) -> None:
+        """Intersect the selection with the legs that still exist (§7)."""
+        if not self.selection:
+            return
+        surviving = self.selection & self.leg_ids()
+        if surviving != self.selection:
+            self.selection = surviving
+            self.selection_revision += 1
+
+    # ------------------------------------------------------- market data (sink)
+    def apply_market_update(self, updates: Mapping[str, MarketState]) -> None:
+        """Store fresh quotes on their legs, then refresh the bound table once.
+
+        Called by the ``MarketSink`` wrapper from the event-loop thread.  Values
+        are written onto the persisted legs (so the cache survives a restart) and
+        the mounted ``ContractTableView`` is updated **in place** — rows are never
+        rebound on a tick (§10.5), which is what keeps scroll position and focus.
+        """
+        if not updates:
+            return
+        legs = {leg_id_for(leg): leg for leg in self.portfolio.all_legs()}
+        applied = 0
+        for leg_id, market in updates.items():
+            leg = legs.get(leg_id)
+            if leg is None:
+                continue
+            leg.market = market if isinstance(market, MarketState) else MarketState()
+            applied += 1
+        if not applied:
+            return
+        self.market_loading = False
+        if self.contract_table is not None:
+            self.contract_table.update_market(self.projected_legs())
+        if callable(self.strategy_refresh):
+            self.strategy_refresh()
+        if self.page is not None:
+            self.page.update()
+
+    def on_market_status(self, status: Any) -> None:
+        """Mirror the live-data ``ConnectionStatus`` into the Strategies banner."""
+        self.market_status = status
+        state_name = getattr(status, "state", "")
+        state_name = str(getattr(state_name, "value", state_name) or "").upper()
+        self.market_loading = bool(getattr(status, "connecting", False)) and state_name not in {
+            "LIVE",
+            "DEGRADED",
+            "DISABLED",
+            "OFF",
+        }
+        if callable(self.strategy_refresh):
+            self.strategy_refresh()
+        if self.page is not None:
+            self.page.update()
 
     # ------------------------------------------------------------ UI plumbing
     def bind(self, grid: Any, status_text: Any, totals: dict[str, Any]) -> None:
