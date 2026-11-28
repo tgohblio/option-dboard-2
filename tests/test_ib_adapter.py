@@ -7,12 +7,16 @@ from pathlib import Path
 
 import pytest
 
+from otp_tracker.market import decode
 from otp_tracker.market.config import IbConfig
 from otp_tracker.market.contracts import ContractCache
 from otp_tracker.market.errors import (
     IbConfigError,
     IbContractUnresolved,
+    IbGatewayUnreachable,
     IbProtocolError,
+    IbRateLimited,
+    IbServerError,
     IbSessionRequired,
 )
 from otp_tracker.market.ib_adapter import IbRestAdapter
@@ -282,3 +286,221 @@ def test_positions_map_signed_shares() -> None:
     assert short.position == -100  # shares, not contracts
     assert short.avg_price == 1.02
     assert short.mark_price == 0.51
+
+
+# ------------------------------------------------- mocked responses that are not errors
+
+
+def test_snapshot_normalises_the_full_field_set_into_one_quote_per_conid() -> None:
+    transport = FakeTransport(get_routes=snapshot_routes())
+    adapter = make_adapter(transport)
+
+    quotes = adapter.snapshots(
+        [730679583, 733773440],
+        ["31", "7635", "6509", "_updated", "7633", "7638", "84", "86", "85", "88"],
+    )
+
+    first, second = quotes[730679583], quotes[733773440]
+    assert first.conid == 730679583
+    assert first.updated_ms == 1795842000000
+    assert first.get("7635") == "0.51"
+    assert first.get("31") == "C0.50"  # IB prefix stripped by the decoder, not the adapter
+    assert first.get("84") == "0.48"
+    assert first.get("86") == "0.54"
+    assert first.get("85") == "410"
+    assert first.get("88") == "1,300"
+    assert first.get("7633") == "41.7%"
+    assert first.get("7638") == "1,234"
+    assert first.get("6509") == "RpB"
+
+    assert second.conid == 733773440
+    assert second.updated_ms == 1795842000000
+    assert second.get("7635") == "2.46"
+    assert second.get("31") == "2.46"
+    assert second.get("6509") == "RpB"
+
+
+def test_snapshot_skips_rows_that_carry_no_numeric_conid() -> None:
+    routes = {
+        "/iserver/accounts": load_fixture("accounts.json"),
+        "/iserver/marketdata/snapshot": sequence(
+            [{"conid": 730679583}],
+            [{"conid": "bogus", "7635": "9.99"}, {"conid": 730679583, "7635": "0.51"}],
+        ),
+    }
+    transport = FakeTransport(get_routes=routes)
+    adapter = make_adapter(transport)
+
+    quotes = adapter.snapshots([730679583], ["7635"])
+
+    assert set(quotes) == {730679583}
+    assert quotes[730679583].get("7635") == "0.51"
+
+
+# ------------------------------------------------------------------- empty paths
+def test_accounts_with_an_empty_account_list_returns_no_accounts() -> None:
+    transport = FakeTransport(get_routes={"/iserver/accounts": {"accounts": [], "selectedAccount": None}})
+    adapter = make_adapter(transport)
+
+    assert adapter.accounts() == []
+    assert adapter.account_id == ""
+
+
+def test_snapshot_with_an_empty_payload_returns_no_quotes() -> None:
+    transport = FakeTransport(
+        get_routes={
+            "/iserver/accounts": load_fixture("accounts.json"),
+            "/iserver/marketdata/snapshot": [],
+        }
+    )
+    adapter = make_adapter(transport)
+
+    assert adapter.snapshots([730679583], ["31"]) == {}
+
+
+def test_secdef_search_with_an_empty_payload_reports_unresolved() -> None:
+    transport = FakeTransport(get_routes={"/iserver/secdef/search": []})
+    with pytest.raises(IbContractUnresolved):
+        make_adapter(transport).resolve_option("AMD220715C00085000")
+
+
+def test_positions_with_an_empty_payload_returns_no_positions() -> None:
+    transport = FakeTransport(get_routes={"/portfolio/DU1234567/positions/0": []})
+    assert make_adapter(transport).positions("DU1234567") == []
+
+
+# ------------------------------------------- unauthenticated / session failures
+def test_auth_status_surfaces_an_unauthenticated_gateway() -> None:
+    transport = FakeTransport(post_routes={"/iserver/auth/status": load_fixture("status_anon.json")})
+    status = make_adapter(transport).auth_status()
+
+    assert status.authenticated is False
+    assert status.connected is False
+    assert status.established is None
+    assert status.ready is False
+
+
+def test_snapshot_propagates_a_session_required_error() -> None:
+    transport = FakeTransport(
+        get_routes={
+            "/iserver/accounts": load_fixture("accounts.json"),
+            "/iserver/marketdata/snapshot": boom(IbSessionRequired("session expired")),
+        }
+    )
+    adapter = make_adapter(transport)
+
+    with pytest.raises(IbSessionRequired):
+        adapter.snapshots([730679583], ["31"])
+
+
+# ------------------------------------------------ rate-limit / server / transport errors
+def test_snapshot_propagates_the_rate_limit_error_with_retry_hint() -> None:
+    transport = FakeTransport(
+        get_routes={
+            "/iserver/accounts": load_fixture("accounts.json"),
+            "/iserver/marketdata/snapshot": boom(IbRateLimited("IB rate limit hit", retry_after=30.0)),
+        }
+    )
+    adapter = make_adapter(transport)
+
+    with pytest.raises(IbRateLimited) as excinfo:
+        adapter.snapshots([730679583], ["31"])
+
+    assert excinfo.value.code == "IB_RATE_LIMITED"
+    assert excinfo.value.retry_after == pytest.approx(30.0)
+
+
+def test_snapshot_propagates_the_server_error_after_retry() -> None:
+    transport = FakeTransport(
+        get_routes={
+            "/iserver/accounts": load_fixture("accounts.json"),
+            "/iserver/marketdata/snapshot": boom(IbServerError("IB server error (HTTP 502)")),
+        }
+    )
+    adapter = make_adapter(transport)
+
+    with pytest.raises(IbServerError) as excinfo:
+        adapter.snapshots([730679583], ["31"])
+
+    assert excinfo.value.code == "IB_SERVER_ERROR"
+
+
+def test_snapshot_propagates_gateway_unreachable() -> None:
+    transport = FakeTransport(
+        get_routes={
+            "/iserver/accounts": load_fixture("accounts.json"),
+            "/iserver/marketdata/snapshot": boom(IbGatewayUnreachable("gateway refused the connection")),
+        }
+    )
+    adapter = make_adapter(transport)
+
+    with pytest.raises(IbGatewayUnreachable):
+        adapter.snapshots([730679583], ["31"])
+
+
+# --------------------------------------------------------------------- stale paths
+def test_snapshot_with_a_stale_epoch_decodes_into_a_stale_market_state() -> None:
+    from datetime import datetime, timezone
+
+    routes = {
+        "/iserver/accounts": load_fixture("accounts.json"),
+        "/iserver/marketdata/snapshot": sequence(
+            [{"conid": 730679583}],
+            [{"conid": 730679583, "_updated": 1795842000000 - 7_200_000, "6509": "R", "7635": "0.51"}],
+        ),
+    }
+    transport = FakeTransport(get_routes=routes)
+    adapter = make_adapter(transport)
+
+    quotes = adapter.snapshots([730679583], ["7635", "_updated"])
+    market = decode.decode_market_state(
+        quotes[730679583],
+        multiplier=100,
+        source="ib",
+        received_at=datetime(2026, 11, 28, 5, 30, tzinfo=timezone.utc),
+    )
+
+    assert market.mark == pytest.approx(0.51)
+    assert market.state == "LIVE"
+    assert (
+        decode.is_stale(
+            market.as_of,
+            market.received_at,
+            900.0,
+            now=datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc),
+        )
+        is True
+    )
+
+
+def test_snapshot_with_a_fresh_epoch_decodes_into_a_fresh_market_state() -> None:
+    from datetime import datetime, timezone
+
+    routes = {
+        "/iserver/accounts": load_fixture("accounts.json"),
+        "/iserver/marketdata/snapshot": sequence(
+            [{"conid": 730679583}],
+            [{"conid": 730679583, "_updated": 1795842000000 + 60_000, "6509": "R", "7635": "0.51"}],
+        ),
+    }
+    transport = FakeTransport(get_routes=routes)
+    adapter = make_adapter(transport)
+
+    quotes = adapter.snapshots([730679583], ["7635", "_updated"])
+    market = decode.decode_market_state(
+        quotes[730679583],
+        multiplier=100,
+        source="ib",
+        received_at=datetime(2026, 11, 28, 5, 10, 30, tzinfo=timezone.utc),
+    )
+
+    assert market.mark == pytest.approx(0.51)
+    assert (
+        decode.is_stale(
+            market.as_of,
+            market.received_at,
+            900.0,
+            now=datetime(2026, 11, 28, 5, 10, 40, tzinfo=timezone.utc),
+        )
+        is False
+    )

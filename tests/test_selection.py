@@ -221,6 +221,57 @@ def test_banner_reports_the_empty_book(state):
     assert "No option legs" in text
 
 
+# --------------------------------------------------- selection -> summed P/L strip
+def test_selection_strip_sums_the_p_l_across_selected_legs(state):
+    current, page = state
+    view = build_strategy_view(page)
+    table = current.contract_table
+
+    table.checkboxes["row:7"].on_change(None)
+    table.checkboxes["row:8"].on_change(None)
+    table.checkboxes["row:12"].on_change(None)
+
+    strip = _by_key(view, "selection-strip")
+    assert strip is not None
+    assert "3 leg(s) selected" in strip.value
+    # 51.00 + (-2,701.00) + 810.00 = -1,840.00
+    assert "(1,840.00)" in strip.value
+    assert "≈" not in strip.value
+
+
+def test_selection_strip_reports_unassigned_selected_legs_and_the_book(state):
+    current, page = state
+    view = build_strategy_view(page)
+    table = current.contract_table
+
+    table.checkboxes["row:7"].on_change(None)
+    table.checkboxes["row:8"].on_change(None)
+
+    strip = _by_key(view, "selection-strip")
+    detail = _by_key(view, "selection-detail")
+    assert strip is not None
+    assert "2 leg(s) selected · open P/L (2,650.00)" in strip.value
+    assert detail is not None
+    assert "0 group(s)" in detail.value
+    assert "9 leg(s) in the book" in detail.value
+
+
+def test_selection_strip_never_fabricates_a_pl_when_price_or_entry_is_missing(state):
+    current, page = state
+    view = build_strategy_view(page)
+    table = current.contract_table
+
+    table.checkboxes["row:7"].on_change(None)
+    leg = current.leg_by_id("row:7")
+    leg.market = MarketState(mark=None, state="ENTRY", source="ib")
+    leg.entry_price = None
+    current.strategy_refresh()
+
+    strip = _by_key(view, "selection-strip")
+    assert strip is not None
+    assert "1 leg(s) selected · open P/L —" in strip.value
+
+
 def _by_key(root, key):
     from tests.conftest import walk
 
