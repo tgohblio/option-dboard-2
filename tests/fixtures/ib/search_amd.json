@@ -1,0 +1,14 @@
+[
+  {
+    "conid": "4391",
+    "companyHeader": "ADVANCED MICRO DEVICES INC",
+    "companyName": "ADVANCED MICRO DEVICES INC",
+    "symbol": "AMD",
+    "description": "AMD",
+    "restricted": null,
+    "sections": [
+      {"secType": "STK", "exchange": "SMART"},
+      {"secType": "OPT", "months": "JUL22;OCT22", "exchange": "SMART"}
+    ]
+  }
+]

@@ -1,0 +1,20 @@
+[
+  {
+    "conid": "730679583",
+    "maturityDate": "20220715",
+    "multiplier": "100",
+    "strike": "85",
+    "right": "C",
+    "tradingClass": "AMD",
+    "exchange": "SMART"
+  },
+  {
+    "conid": "731111111",
+    "maturityDate": "20220722",
+    "multiplier": "100",
+    "strike": "85",
+    "right": "C",
+    "tradingClass": "AMD",
+    "exchange": "SMART"
+  }
+]

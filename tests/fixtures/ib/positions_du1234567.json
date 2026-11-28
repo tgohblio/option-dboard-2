@@ -1,0 +1,22 @@
+{
+  "DU1234567": [
+    {
+      "conid": 730679583,
+      "contractDesc": "AMD Jul15'22 85 Call",
+      "position": -100,
+      "avgPrice": 1.02,
+      "mktPrice": 0.51,
+      "assetClass": "OPT",
+      "currency": "USD"
+    },
+    {
+      "conid": 733773440,
+      "contractDesc": "AMD Oct21'22 100 Call",
+      "position": 100,
+      "avgPrice": 29.47,
+      "mktPrice": 2.46,
+      "assetClass": "OPT",
+      "currency": "USD"
+    }
+  ]
+}

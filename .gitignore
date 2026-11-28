@@ -10,3 +10,8 @@ dist/
 *.log
 .flet/
 .pytest_cache/
+# IB live-data credentials and caches (never committed)
+.env
+data/ib_config.json
+data/ib_contract_cache.json
+tests/.cache/
