@@ -115,11 +115,12 @@ def test_market_toggle_hides_n_through_w_and_keeps_rows(app_session):
     assert len(state.grid.columns) == 26
 
 
-def test_rail_navigation_swaps_all_three_views(app_session):
+def test_rail_navigation_swaps_all_views(app_session):
     state, page, root = app_session
     nav = by_key(root, "main-nav")
-    for index, marker in ((1, "Portfolio Summary"), (2, "Monthly Realized P/L"),
-                          (0, "OTP PORFOLIO TRACKER - OPEN TRADES")):
+    # Route order is frozen by architecture §10.1: /, /strategies, /summary, /ledger.
+    for index, marker in ((1, "Strategy Builder"), (2, "Portfolio Summary"),
+                          (3, "Monthly Realized P/L"), (0, "OTP PORFOLIO TRACKER - OPEN TRADES")):
         nav.selected_index = index
         nav.on_change(SimpleNamespace(control=nav))
         assert marker in texts(root), f"route {index}"
@@ -129,7 +130,7 @@ def test_market_toggle_survives_navigation(app_session):
     state, page, root = app_session
     click(root, "toggle-market")
     nav = by_key(root, "main-nav")
-    nav.selected_index = 1
+    nav.selected_index = 2  # /summary
     nav.on_change(SimpleNamespace(control=nav))
     state.navigate("/")
     assert len(state.grid.columns) == 16

@@ -67,7 +67,13 @@ def close_to(label: str, actual, expected, tol: float = 1e-9) -> None:
 
 
 class StubPage:
-    """Duck-typed ``ft.Page`` — records what the app hands it."""
+    """Duck-typed ``ft.Page`` — records what the app hands it.
+
+    ``run_task`` **parks** coroutines instead of driving the event loop: the shell
+    now starts the live-data refresh loop (``LiveDataService.run``) from
+    ``main()``, and that task never returns on its own.  Parking keeps the smoke
+    test finite and matches ``tests/conftest.StubPage``.
+    """
 
     def __init__(self) -> None:
         self.web = False
@@ -77,6 +83,7 @@ class StubPage:
         self.updates = 0
         self.dialogs: list = []
         self.controls: list = []
+        self.pending: list = []
         self.window = type(
             "W", (), {"prevent_close": False, "on_event": None,
                       "min_width": 0, "min_height": 0, "destroy": lambda self=None: None},
@@ -94,15 +101,20 @@ class StubPage:
         pass
 
     def run_task(self, handler, *args, **kwargs) -> None:
-        coro = handler() if callable(handler) else handler
+        coro = handler(*args, **kwargs) if callable(handler) else handler
         if asyncio.iscoroutine(coro):
-            LOOP.run_until_complete(coro)
+            self.pending.append(coro)
 
     def run_thread(self, handler, *args, **kwargs) -> None:
         handler(*args, **kwargs)
 
     def add(self, *controls) -> None:
         self.controls.extend(controls)
+
+    def close_pending(self) -> None:
+        for coro in self.pending:
+            coro.close()
+        self.pending.clear()
 
 
 def walk(control, *, seen=None):
@@ -278,8 +290,9 @@ check("ledger_extra_column", "-680" in ledger_texts, True)
 check("ledger_month_key", by_key(ledger_view, "month-2022-02") is not None, True)
 
 nav = by_key(app, "main-nav")
-for index, marker in ((1, "Portfolio Summary"), (2, "Monthly Realized P/L"),
-                      (0, "OTP PORFOLIO TRACKER - OPEN TRADES")):
+# Route order is frozen by architecture §10.1: /, /strategies, /summary, /ledger.
+for index, marker in ((1, "Strategy Builder"), (2, "Portfolio Summary"),
+                      (3, "Monthly Realized P/L"), (0, "OTP PORFOLIO TRACKER - OPEN TRADES")):
     nav.selected_index = index
     nav.on_change(type("E", (), {"control": nav})())
     check(f"nav_{index}", marker in texts(app), True)
@@ -300,6 +313,7 @@ from main import main as entry  # noqa: E402
 def run_entry() -> StubPage:
     entry_page = StubPage()
     entry(entry_page)
+    entry_page.close_pending()  # the refresh loop is parked, not run
     return entry_page
 
 
@@ -352,6 +366,7 @@ check("main_fatal_title", "No data source found" in joined(fatal), True)
 check("main_fatal_remedies", "OTP_TRACKER_XLSX" in joined(fatal), True)
 
 # ===================================================================== report
+page.close_pending()
 print(f"ui smoke assertions: {len(failures)} failures")
 if failures:
     for failure in failures:
