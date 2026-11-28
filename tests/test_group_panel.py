@@ -13,6 +13,7 @@ from otp_tracker import pnl
 from otp_tracker.components.group_panel import build_group_panel
 from otp_tracker.legs import index_by_id, project_portfolio
 from otp_tracker.models import MarketState
+from otp_tracker.store import bootstrap
 from tests.conftest import by_key, joined_text
 
 
@@ -253,6 +254,29 @@ def test_pruned_group_disappears_from_the_panel(panel):
 
     assert by_key(root, f"group-card-{group.id}") is None
     assert by_key(root, "group-empty") is not None
+
+
+def test_groups_survive_a_save_and_reboot(state):
+    """Gate B: a created group is persisted in store v2 and reloads on restart."""
+    current, page = state
+    root = build_group_panel(current)
+    group = _create(current, root, template="diagonal", name="AMD Diagonal", legs=["row:7", "row:8"])
+
+    assert current.save_now()
+    boot = bootstrap(current.store)
+    assert [item.id for item in boot.groups] == [group.id]
+
+    from otp_tracker import app_state as app_state_mod
+
+    app_state_mod._STATE = None
+    reborn = app_state_mod.init_state(boot, page)
+    try:
+        assert [item.name for item in reborn.groups] == ["AMD Diagonal"]
+        assert reborn.groups[0].leg_ids == ["row:7", "row:8"]
+        index = index_by_id(project_portfolio(reborn.portfolio))
+        assert pnl.group_pnl(reborn.groups[0], index).total_pl == pytest.approx(-2650.0, abs=1e-9)
+    finally:
+        app_state_mod._STATE = current
 
 
 def test_strategies_view_mounts_the_group_panel_and_refreshes_on_ticks(state):

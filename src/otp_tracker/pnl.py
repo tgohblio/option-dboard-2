@@ -139,8 +139,7 @@ def resolve_value(leg: "OptionLeg", allow_intrinsic: bool = True) -> tuple[float
         if intrinsic is not None:
             return intrinsic, "INTRINSIC"
 
-    state = "ENTRY" if state not in {"UNRESOLVED"} else state
-    return _as_float(getattr(leg, "entry_price", None)), state
+    return _as_float(getattr(leg, "entry_price", None)), "ENTRY"
 
 
 # --------------------------------------------------------------------------- #
@@ -213,7 +212,7 @@ def _stock_pl(group: "StrategyGroup") -> tuple[float | None, bool]:
     return (mark - entry) * shares, False
 
 
-def _basis(pnls: Sequence[LegPnl], stock: "object | None", stock_mark_missing: bool) -> str:
+def _basis(pnls: Sequence[LegPnl], stock_mark_missing: bool) -> str:
     if stock_mark_missing:
         return "INDICATIVE"
     complete = [item for item in pnls if item.complete]
@@ -224,7 +223,7 @@ def _basis(pnls: Sequence[LegPnl], stock: "object | None", stock_mark_missing: b
     return "MIXED"
 
 
-def _risk(group: "StrategyGroup", members: Sequence["OptionLeg"], pnls: Sequence[LegPnl]) -> GroupRisk:
+def _risk(group: "StrategyGroup", members: Sequence["OptionLeg"]) -> GroupRisk:
     template_id = str(getattr(group, "template_id", ""))
     if template_id == "csp":
         return _csp_risk(members)
@@ -368,8 +367,8 @@ def group_pnl(group: "StrategyGroup", legs: Mapping[str, "OptionLeg"]) -> GroupP
         realized_pl=realized,
         total_pl=total_pl,
         by_side=by_side,
-        basis=_basis(pnls, getattr(group, "stock_leg", None), stock_mark_missing),
-        risk=_risk(group, members, pnls),
+        basis=_basis(pnls, stock_mark_missing),
+        risk=_risk(group, members),
         warnings=tuple(dict.fromkeys(warnings)),
         as_of=as_of,
     )

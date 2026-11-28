@@ -627,10 +627,8 @@ def _boot_from_payload(
         (f"row:{leg.sheet_row}" for leg in portfolio.all_legs()),
     )
     warnings.extend(group_warnings)
-    if payload.get("version") == 1:
-        # v1 has no market cache: every leg keeps the pristine default, which the
-        # projection reads as ENTRY/CACHED-from-visible. Never rewrite on boot.
-        pass
+    # v1 has no market cache: every leg keeps the pristine default, which the
+    # projection reads as ENTRY / CACHED-from-visible. Never rewrite on boot.
     mark_cached_on_boot(portfolio)
     return BootResult(
         portfolio=portfolio,
