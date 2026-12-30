@@ -93,7 +93,13 @@ Two runnable checks, both green on this machine:
 ```bash
 .venv/bin/python scripts/verify_acceptance.py   # -> ALL ACCEPTANCE CHECKS PASS
 .venv/bin/python scripts/verify_ui_smoke.py     # -> HEADLESS UI + ENTRY-POINT SMOKE: ALL CHECKS PASS
+uv run --with pytest --with pytest-asyncio python scripts/verify_ui_live_yahoo.py AAPL  # -> LIVE UI CHECK: PASSED
 ```
+
+`verify_ui_live_yahoo.py` is the one check that uses the **real** wire: genuine
+`yfinance` 1.9.0 → real `YahooFinanceProvider` → real `ChainService` → the
+app's own `/chain` screen, asserting the rendered cells come from the live
+chain (network required; the selection is never persisted).
 
 `verify_acceptance.py` checks the spec's golden table (§14.2) — the 73 computed
 cells plus structure, quotes, purple set, ledger and formatter cases — in three
