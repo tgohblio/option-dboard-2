@@ -6,8 +6,8 @@ without the Yahoo dependency installed (§3.1 layer rules).
 
 Public surface (§18.1, frozen): normalized records/chains, the provider ABC,
 the registry, the selection config, the async :class:`ChainService` façade and
-the two providers (``ib``, ``yahoo``).  Exports grow with each implementation
-step; this module never re-exports anything outside the frozen list.
+the two providers (``ib``, ``yahoo``).  The frozen list below is complete; a few
+constants and helpers ride along for tests and tooling.
 """
 
 from __future__ import annotations

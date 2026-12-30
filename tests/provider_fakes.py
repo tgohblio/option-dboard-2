@@ -152,3 +152,39 @@ class FakeProvider(OptionsDataProvider):
 
     def close(self) -> None:
         self.closes += 1
+
+
+def make_chain_service(
+    *providers: FakeProvider, active_id: str | None = None, **kwargs
+):
+    """A real :class:`ChainService` over a registry of :class:`FakeProvider`s.
+
+    Convenience for backend-side integration checks (§13.3).  Persistence is
+    off by default so tests never write config files; the UI track may instead
+    define its own local ``StubProviderService`` and must not import the real
+    service in widget tests.
+    """
+    from otp_tracker.providers import (
+        ChainService,
+        ProviderConfig,
+        ProviderRegistry,
+        ProviderSpec,
+    )
+
+    if not providers:
+        raise ValueError("make_chain_service needs at least one provider")
+    registry = ProviderRegistry()
+    for provider in providers:
+        registry.register(
+            ProviderSpec(
+                id=provider.provider_id,
+                display_name=provider.display_name,
+                factory=lambda p=provider: p,
+            )
+        )
+    kwargs.setdefault("persist", False)
+    kwargs.setdefault(
+        "config",
+        ProviderConfig(active_provider=active_id or providers[0].provider_id),
+    )
+    return ChainService(registry, active_id=active_id, **kwargs)

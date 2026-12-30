@@ -29,6 +29,7 @@ from otp_tracker.market import (
 )
 from otp_tracker.market.errors import IbError
 from otp_tracker.market.fixtures import NullAdapter
+from otp_tracker.providers import ChainService, build_default_registry, load_provider_config
 from otp_tracker.store import DataSourceError, bootstrap
 
 log = logging.getLogger(__name__)
@@ -127,6 +128,26 @@ def _build_service(state: Any) -> LiveDataService:
             status_handler(service.status)
         else:
             state.market_status = service.status
+    try:
+        # Pluggable options-chain data sources (design §11.2).  Additive wiring:
+        # a provider-config problem must never prevent startup, so any failure
+        # is logged and ``state.chain_service`` stays unset — the chain screen
+        # then renders its "service not available" notice.  ``chain_service`` is
+        # deliberately *not* declared on AppState (same pattern as
+        # ``live_service``); readers use ``getattr(state, "chain_service", None)`.
+        provider_config = load_provider_config()
+        registry = build_default_registry(
+            ib_config=config,
+            ib_adapter=adapter,
+            provider_config=provider_config,
+        )
+        state.chain_service = ChainService(
+            registry,
+            active_id=provider_config.active_provider,
+            config=provider_config,
+        )
+    except Exception:  # noqa: BLE001 - chain data is optional at startup
+        log.exception("options chain service could not be built; chain data disabled")
     if error:
         with suppress(Exception):
             state.warnings.append(f"IB: {error}")
