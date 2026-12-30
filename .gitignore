@@ -15,3 +15,6 @@ dist/
 data/ib_config.json
 data/ib_contract_cache.json
 tests/.cache/
+# Options-provider selection + deferred on-disk chain cache (§10.1, §17)
+data/options_provider.json
+data/yahoo_chain_cache.json

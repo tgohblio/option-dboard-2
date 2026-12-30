@@ -1,3 +1,4 @@
 flet[all]==1.0.5
 flet-datatable2==1.0.5
 openpyxl==3.1.5
+yfinance==1.9.0
