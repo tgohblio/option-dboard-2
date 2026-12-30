@@ -39,6 +39,7 @@ from .errors import (
     USER_MESSAGES,
     OptionsProviderError,
 )
+from .ib_provider import IbOptionsProvider
 from .models import (
     CHAIN_FLAGS,
     QUOTE_STATES,
@@ -83,6 +84,8 @@ __all__ = [
     "DEFAULT_PROVIDER_ID",
     # async façade
     "ChainService",
+    # providers
+    "IbOptionsProvider",
     # errors
     "OptionsProviderError",
     "USER_MESSAGES",
