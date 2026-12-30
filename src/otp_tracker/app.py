@@ -13,6 +13,7 @@ from __future__ import annotations
 import flet as ft
 
 from .app_state import get_state
+from .views.chain_view import build_chain_view
 from .views.ledger_view import build_ledger_view
 from .views.positions_view import build_positions_view
 from .views.strategy_view import build_strategy_view
@@ -20,9 +21,11 @@ from .views.summary_view import build_summary_view
 
 __all__ = ["build_app", "ROUTES"]
 
-#: Route order == rail destination order (architecture §10.1).
-ROUTES = ("/", "/strategies", "/summary", "/ledger")
-_TITLES = ("Positions", "Strategies", "Summary", "Ledger")
+#: Route order == rail destination order (architecture §10.1).  ``/chain`` is
+#: appended at the END by the providers design (§12.1): indices 0–3 keep their
+#: meaning so the frozen rail test walking indices 1..3 stays valid.
+ROUTES = ("/", "/strategies", "/summary", "/ledger", "/chain")
+_TITLES = ("Positions", "Strategies", "Summary", "Ledger", "Chain")
 _ROUTE_TO_INDEX = {route: index for index, route in enumerate(ROUTES)}
 
 
@@ -49,6 +52,11 @@ def build_app(page: ft.Page) -> ft.Control:
             ),
             ft.NavigationRailDestination(
                 icon=ft.Icons.RECEIPT_LONG_OUTLINED, selected_icon=ft.Icons.RECEIPT_LONG, label=_TITLES[3]
+            ),
+            ft.NavigationRailDestination(
+                icon=ft.Icons.CANDLESTICK_CHART_OUTLINED,
+                selected_icon=ft.Icons.CANDLESTICK_CHART,
+                label=_TITLES[4],
             ),
         ],
     )
@@ -84,4 +92,6 @@ def _build_view(route: str, page: ft.Page) -> ft.Control:
         return build_summary_view(page)
     if route == "/ledger":
         return build_ledger_view(page)
+    if route == "/chain":
+        return build_chain_view(page)
     return build_positions_view(page)

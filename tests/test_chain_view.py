@@ -13,13 +13,14 @@ import asyncio
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
+from otp_tracker.app import ROUTES
 from otp_tracker.views.chain_view import (
     TITLE,
     ChainScreen,
     build_chain_view,
 )
 from otp_tracker.views.chain_view import OptionsProviderError as ViewError
-from tests.conftest import by_key, click, joined_text
+from tests.conftest import by_key, click, joined_text, texts
 from tests.test_chain_table import mk_chain, mk_record
 
 TODAY = date.today()
@@ -427,3 +428,39 @@ def test_slow_response_cannot_overwrite_a_faster_newer_one(stub_page):
     assert ("exp", "ib", "AAPL") in service.calls
     assert ("chain", "ib", "AAPL", D1) not in service.calls
     assert screen.state.loading is False
+
+
+# --------------------------------------------------------------------------- #
+# Route contract (§12.1 / §13.2 app.py assertions)
+# --------------------------------------------------------------------------- #
+def test_chain_route_is_appended_at_the_end_of_routes():
+    assert ROUTES[-1] == "/chain"
+    assert ROUTES[:4] == ("/", "/strategies", "/summary", "/ledger")  # indices 0–3 frozen
+
+
+def test_rail_index_four_renders_the_chain_screen(app_session):
+    state, page, root = app_session
+    nav = by_key(root, "main-nav")
+    assert len(nav.destinations) == 5
+    assert nav.destinations[4].label == "Chain"
+
+    nav.selected_index = 4
+    nav.on_change(SimpleNamespace(control=nav))
+    rendered = texts(root)
+    assert TITLE in rendered  # "Options Chain"
+    # No ChainService is wired in the widget-test world: the honest notice shows.
+    assert by_key(root, "chain-notice").value == (
+        "Options data service is not available in this session."
+    )
+    assert page.pending == []  # nothing scheduled without a service
+
+
+def test_existing_rail_indices_keep_their_meaning(app_session):
+    """The frozen rail walk from architecture §10.1 must survive the new stop."""
+    state, page, root = app_session
+    nav = by_key(root, "main-nav")
+    for index, marker in ((1, "Strategy Builder"), (2, "Portfolio Summary"),
+                          (3, "Monthly Realized P/L"), (0, "OTP PORFOLIO TRACKER - OPEN TRADES")):
+        nav.selected_index = index
+        nav.on_change(SimpleNamespace(control=nav))
+        assert marker in texts(root), f"route {index}"
