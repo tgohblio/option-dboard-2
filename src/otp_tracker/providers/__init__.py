@@ -57,6 +57,7 @@ from .registry import (
     build_default_registry,
 )
 from .service import ChainService
+from .yahoo_provider import YahooFinanceProvider
 
 __all__ = [
     # models
@@ -86,6 +87,7 @@ __all__ = [
     "ChainService",
     # providers
     "IbOptionsProvider",
+    "YahooFinanceProvider",
     # errors
     "OptionsProviderError",
     "USER_MESSAGES",

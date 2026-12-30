@@ -224,3 +224,28 @@ def test_build_default_registry_accepts_injected_seams() -> None:
     sentinel_client = object()
     registry = build_default_registry(yahoo_client=sentinel_client, clock=lambda: 0.0)
     assert registry.ids() == ("ib", "yahoo")
+
+
+def test_build_default_registry_yahoo_availability_mirrors_find_spec() -> None:
+    """§13.1: the yahoo entry's availability tracks the yfinance dependency
+    (or an injected test-seam client), computed lazily without importing it."""
+    import importlib.util
+
+    from otp_tracker.providers.yahoo_provider import YahooFinanceProvider
+
+    dependency_installed = importlib.util.find_spec("yfinance") is not None
+
+    # An injected client makes the provider available regardless of the dep.
+    pinned = build_default_registry(yahoo_client=object())
+    infos = {info.id: info for info in pinned.list_providers()}
+    assert infos["yahoo"].available is True
+
+    # Without injection, availability mirrors find_spec("yfinance").
+    plain = build_default_registry()
+    infos = {info.id: info for info in plain.list_providers()}
+    assert infos["yahoo"].available is dependency_installed
+    if not dependency_installed:
+        assert (
+            infos["yahoo"].unavailable_reason
+            == YahooFinanceProvider.REASON_MISSING_DEPENDENCY
+        )

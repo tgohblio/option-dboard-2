@@ -1,0 +1,67 @@
+{
+  "calls": [
+    {
+      "contractSymbol": "AAPL270115C00005000",
+      "strike": 5.0,
+      "bid": 0.0,
+      "ask": 0.0,
+      "lastPrice": 0.01,
+      "volume": 0,
+      "openInterest": 1234,
+      "impliedVolatility": 0.00001,
+      "inTheMoney": true,
+      "contractSize": "REGULAR",
+      "currency": "USD",
+      "lastTradeDate": "2026-12-30T14:30:00+00:00"
+    },
+    {
+      "contractSymbol": "AAPL270115C00300000",
+      "strike": 300.0,
+      "bid": 0.0,
+      "ask": 0.0,
+      "lastPrice": 0.01,
+      "volume": null,
+      "openInterest": null,
+      "impliedVolatility": 0.500005,
+      "inTheMoney": false,
+      "contractSize": "REGULAR",
+      "currency": "USD",
+      "lastTradeDate": "2026-12-20T19:00:00+00:00"
+    }
+  ],
+  "puts": [
+    {
+      "contractSymbol": "AAPL270115P00005000",
+      "strike": 5.0,
+      "bid": 0.0,
+      "ask": 0.0,
+      "lastPrice": 0.01,
+      "volume": null,
+      "openInterest": 500,
+      "impliedVolatility": 0.500005,
+      "inTheMoney": false,
+      "contractSize": "REGULAR",
+      "currency": "USD",
+      "lastTradeDate": "2026-12-29T20:00:00+00:00"
+    },
+    {
+      "contractSymbol": "AAPL270115P00300000",
+      "strike": 300.0,
+      "bid": 0.0,
+      "ask": 0.0,
+      "lastPrice": 0.02,
+      "volume": 3,
+      "openInterest": 88,
+      "impliedVolatility": 0.00001,
+      "inTheMoney": true,
+      "contractSize": "REGULAR",
+      "currency": "USD",
+      "lastTradeDate": "2026-12-30T14:30:00+00:00"
+    }
+  ],
+  "underlying": {
+    "regularMarketPrice": 187.42,
+    "regularMarketTime": 1795842000,
+    "marketState": "PRE"
+  }
+}
