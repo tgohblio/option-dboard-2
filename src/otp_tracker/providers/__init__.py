@@ -13,6 +13,15 @@ step; this module never re-exports anything outside the frozen list.
 from __future__ import annotations
 
 from .base import OptionsDataProvider
+from .config import (
+    DEFAULT_PROVIDER_ID,
+    ENV_ACTIVE_PROVIDER,
+    PROVIDER_CONFIG_PATH,
+    ProviderConfig,
+    load_provider_config,
+    provider_config_path,
+    save_active_provider,
+)
 from .errors import (
     CODE_EMPTY_CHAIN,
     CODE_FORBIDDEN,
@@ -63,6 +72,14 @@ __all__ = [
     "ProviderSpec",
     "ProviderRegistry",
     "build_default_registry",
+    # selection config
+    "ProviderConfig",
+    "load_provider_config",
+    "save_active_provider",
+    "provider_config_path",
+    "PROVIDER_CONFIG_PATH",
+    "ENV_ACTIVE_PROVIDER",
+    "DEFAULT_PROVIDER_ID",
     # errors
     "OptionsProviderError",
     "USER_MESSAGES",
