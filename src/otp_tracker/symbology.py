@@ -114,3 +114,14 @@ def describe_safe(raw: str | None) -> str:
     except SymbolParseError:
         return raw or ""
     return parsed.description() if parsed else ""
+
+
+def format_osi(root: str, expiry: date, right: str, strike: float) -> str:
+    """OCC compact symbol: ROOT + YYMMDD + C|P + 8-digit strike in thousandths.
+
+    Inverse of :func:`parse`: ``parse(format_osi(r, e, 'CALL', 85)).osi ==
+    'AMD220715C00085000'``.  Used by the chain providers, which receive the
+    pieces (root/expiry/right/strike) rather than a pre-built OCC string.
+    """
+    side = "C" if (right or "").upper().startswith("C") else "P"
+    return f"{root.upper()}{expiry:%y%m%d}{side}{int(round(float(strike) * 1000)):08d}"
