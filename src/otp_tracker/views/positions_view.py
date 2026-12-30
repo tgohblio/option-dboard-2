@@ -11,12 +11,13 @@ import asyncio
 import flet as ft
 import flet_datatable2 as fdt
 
-from .. import calculations, excel_io
+from .. import excel_io
 from ..app_state import get_state
 from ..components.position_dialog import open_position_dialog
 from ..components.position_table import build_columns, build_rows
 from ..components.quote_dialog import open_quote_dialog
 from ..components.roll_dialog import open_roll_dialog
+from ..components.settings_dialog import open_settings_dialog
 from ..formatting import format_cell
 
 # typo preserved from source workbook
@@ -279,6 +280,14 @@ def build_positions_view(page: ft.Page):
             ft.Button("Refresh", key="refresh", icon=ft.Icons.REFRESH, on_click=on_refresh),
             ft.Button("Import .xlsx…", key="import-xlsx", icon=ft.Icons.UPLOAD_FILE, on_click=on_import),
             ft.Button("Export .xlsx…", key="export-xlsx", icon=ft.Icons.DOWNLOAD, on_click=on_export),
+            ft.Button(
+                "Settings…",
+                key="settings",
+                icon=ft.Icons.SETTINGS,
+                on_click=lambda _e: open_settings_dialog(
+                    page, getattr(state, "chain_service", None)
+                ),
+            ),
             ft.FilledButton("Save", key="save", icon=ft.Icons.SAVE, on_click=on_save),
         ],
     )

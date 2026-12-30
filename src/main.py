@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import logging
 import sys
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import replace
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 import flet as ft
 
@@ -29,12 +30,16 @@ from otp_tracker.market import (
 )
 from otp_tracker.market.errors import IbError
 from otp_tracker.market.fixtures import NullAdapter
-from otp_tracker.providers import ChainService, build_default_registry, load_provider_config
+from otp_tracker.providers import (
+    ChainService,
+    build_default_registry,
+    load_provider_config,
+)
 from otp_tracker.store import DataSourceError, bootstrap
 
 log = logging.getLogger(__name__)
 
-__all__ = ["main", "AppStateSink"]
+__all__ = ["AppStateSink", "main"]
 
 
 class AppStateSink:
@@ -146,7 +151,7 @@ def _build_service(state: Any) -> LiveDataService:
             active_id=provider_config.active_provider,
             config=provider_config,
         )
-    except Exception:  # noqa: BLE001 - chain data is optional at startup
+    except Exception:
         log.exception("options chain service could not be built; chain data disabled")
     if error:
         with suppress(Exception):
@@ -238,7 +243,7 @@ def main(page: ft.Page) -> None:
                     page.window.destroy()
 
             page.window.on_event = on_window_event
-        except Exception:  # noqa: BLE001 - close guard must never block startup
+        except Exception:  # noqa: BLE001, S110 - close guard must never block startup
             pass
 
     # ``state.status`` already composes the data-source notice plus any bootstrap
@@ -250,5 +255,20 @@ def main(page: ft.Page) -> None:
     service.start(page)
 
 
+def launch() -> None:
+    """Start the app using the view selected in Settings.
+
+    This is the setting-aware entry point: ``python src/main.py``, ``run.py``
+    and ``flet run`` all execute it.  The preference comes from
+    ``data/settings.json`` (``browser_view``) and selects Flet's
+    ``WEB_BROWSER`` view (HTTP server + default browser) or ``FLET_APP``
+    (desktop window).  ``flet run --web`` forces the web server through
+    ``FLET_FORCE_WEB_SERVER`` regardless of the preference.
+    """
+    from otp_tracker.settings import run_app
+
+    run_app(main)
+
+
 if __name__ == "__main__":
-    ft.run(main)
+    launch()

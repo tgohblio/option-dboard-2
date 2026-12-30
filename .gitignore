@@ -18,3 +18,5 @@ tests/.cache/
 # Options-provider selection + deferred on-disk chain cache (§10.1, §17)
 data/options_provider.json
 data/yahoo_chain_cache.json
+# User preferences (launch view, future settings)
+data/settings.json

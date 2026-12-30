@@ -22,9 +22,14 @@ python3 -m venv .venv
 ## Run
 
 ```bash
-.venv/bin/flet run src/main.py            # native desktop window
+.venv/bin/python run.py                    # honors Settings → Run in browser view
+.venv/bin/flet run src/main.py             # native desktop window
 .venv/bin/flet run --web -p 8550 src/main.py   # browser (useful on headless machines)
 ```
+
+`run.py` is the setting-aware launcher: it reads `data/settings.json` and
+starts either the desktop window or Flet's web server + default browser, so
+the Settings → Launch switch takes effect on the next start.
 
 `python src/main.py` also works once the package is importable
 (`PYTHONPATH=src`); `flet run` is the documented path because it sets the app
@@ -58,9 +63,9 @@ and tells you what it did.  Pending edits are persisted on every mutation
   `OTP PORFOLIO TRACKER - OPEN TRADES` preserved, "Entry Data"/"Market Data"
   banners, `As of 12/18/2021`, the full 26-column grid (A–Z) with sticky header
   and fixed A–C columns, toolbar (Add Leg / Add Block / Edit / Delete / Quote /
-  Roll P/L / Hide market data N–W / Refresh / Import / Export / Save), status
-  strip, and the TOTAL strip (row 40: total delta 36.40, total theta 9.20,
-  total P/L, capital).
+  Roll P/L / Hide market data N–W / Refresh / Import / Export / **Settings…** /
+  Save), status strip, and the TOTAL strip (row 40: total delta 36.40, total
+  theta 9.20, total P/L, capital).
 * **Summary**: total cards (delta, theta, open P/L, total P/L, capital),
   per-block table (strategy, rows, legs, capital, net entry, net mark, rolling
   P/L, total P/L, ROI) and a warnings list (K-divisor override, placeholder
@@ -71,6 +76,39 @@ and tells you what it did.  Pending edits are persisted on every mutation
 
 Editing is dialog-driven and closes with `dialog.open = False` (Flet pitfall B);
 grid collections are always rebound (`grid.rows = build_rows(...)`, pitfall A).
+
+### Data provider (Settings → Data source)
+
+The Positions toolbar has a **Settings…** button. Its **Data source** control is
+populated from the provider registry (never a hard-coded list) and offers
+**Interactive Brokers** and **Yahoo Finance**, with the active value shown on
+open. The choice is written immediately to `data/options_provider.json` under
+the existing `active_provider` key (`"ib"` | `"yahoo"`, the registry ids; the
+default, when nothing is stored, is `"ib"`), so it survives a page reload/app
+restart. All option-chain and expiration requests on the Options Chain screen
+go through `ChainService`, which resolves the selected id, so switching changes
+the backend immediately and the screen reloads the current ticker.
+
+If a provider is not configured (IB without a logged-in Client Portal Gateway,
+or Yahoo with the dependency disabled) it is listed but disabled with its reason
+as a tooltip; an active provider that turns out to be unavailable is never
+silently swapped for another one — the dialog and the chain screen show a clear
+error and the request fails loudly instead of returning empty data. The Options
+Chain screen also carries an inline provider selector bound to the same setting.
+
+### Launch view (Settings → Launch)
+
+The Settings dialog also has a **Run in browser view** switch. It persists to
+`data/settings.json` (`browser_view`: `true` | `false`) and is read by
+`run.py` / `python src/main.py` on the next start: true runs Flet's web
+server and opens the default browser, false opens the desktop window. The
+switch shows the persisted preference and, when it differs from the current
+session, offers **Restart app to apply** so the change takes effect without
+touching the command line. `flet run --web` always uses the web server.
+
+`tests/test_settings_browser_view.py` covers the preference (missing/corrupt
+files, env override, atomic 0600 write), the dialog toggle/restore/revert, and
+the launcher view mapping.
 
 ## Fidelity points (deliberately preserved, do not "fix")
 
@@ -88,13 +126,27 @@ grid collections are always rebound (`grid.rows = build_rows(...)`, pitfall A).
 
 ## Verification performed
 
-Two runnable checks, both green on this machine:
+Runnable checks, all green on this machine:
 
 ```bash
 .venv/bin/python scripts/verify_acceptance.py   # -> ALL ACCEPTANCE CHECKS PASS
 .venv/bin/python scripts/verify_ui_smoke.py     # -> HEADLESS UI + ENTRY-POINT SMOKE: ALL CHECKS PASS
+.venv/bin/python scripts/verify_settings_e2e.py # -> E2E SETTINGS CHECK: PASSED
 uv run --with pytest --with pytest-asyncio python scripts/verify_ui_live_yahoo.py AAPL  # -> LIVE UI CHECK: PASSED
 ```
+
+`verify_settings_e2e.py` drives the real shell → **Settings…** → **Data source**
+control, switches to Yahoo Finance, proves the choice lands in
+`data/options_provider.json` and is restored by a fresh `ChainService`, then
+loads a genuine AAPL chain on the `/chain` screen and asserts it came from Yahoo
+(real `yfinance`; network required).  `tests/test_settings_dialog.py` covers the
+dialog itself: labels/active value, persistence + reload, routing of requests to
+the selected backend, unavailable-provider messaging, refused-switch revert, the
+IB default, and toolbar/shell wiring (13 tests, offline fakes).
+
+`test_settings_browser_view.py` adds 12 tests for the launch-view preference
+and the Settings → Launch control (desktop default, persistence/reload,
+revert on write failure, and the launcher mapping to `WEB_BROWSER`/`FLET_APP`).
 
 `verify_ui_live_yahoo.py` is the one check that uses the **real** wire: genuine
 `yfinance` 1.9.0 → real `YahooFinanceProvider` → real `ChainService` → the
@@ -132,7 +184,7 @@ src/otp_tracker/seed_gen.py  fixture -> seed_otp.json generator
 src/otp_tracker/app.py       rail + content pane shell
 src/otp_tracker/app_state.py AppState singleton (dirty flag, autosave)
 src/otp_tracker/views/       positions / summary / ledger
-src/otp_tracker/components/  grid + position/quote/roll dialogs
+src/otp_tracker/components/  grid + position/quote/roll/settings dialogs
 ```
 
 ## Known deviations from `docs/spec.md`
