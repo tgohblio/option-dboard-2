@@ -10,6 +10,7 @@ not import the real :class:`ChainService`.
 from __future__ import annotations
 
 import threading
+import time
 from datetime import date
 from typing import Any
 
@@ -100,6 +101,8 @@ class FakeProvider(OptionsDataProvider):
         self.call_threads: list[threading.Thread] = []
         self.clears = 0
         self.closes = 0
+        #: Seconds each data method sleeps before answering (single-flight tests).
+        self.delay = 0.0
 
     # ------------------------------------------------------------------ availability
     def is_available(self) -> tuple[bool, str | None]:
@@ -109,6 +112,8 @@ class FakeProvider(OptionsDataProvider):
     def list_expirations(self, ticker: str) -> tuple[date, ...]:
         self.calls.append(("exp", ticker))
         self.call_threads.append(threading.current_thread())
+        if self.delay:
+            time.sleep(self.delay)
         error = self._errors.get(("exp", ticker)) or self._errors.get(("exp", None))
         if error is not None:
             raise error
@@ -123,6 +128,8 @@ class FakeProvider(OptionsDataProvider):
     def get_chain(self, ticker: str, expiry: date) -> OptionsChain:
         self.calls.append(("chain", ticker, expiry))
         self.call_threads.append(threading.current_thread())
+        if self.delay:
+            time.sleep(self.delay)
         error = (
             self._errors.get(("chain", ticker, expiry))
             or self._errors.get(("chain", ticker, None))

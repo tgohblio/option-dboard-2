@@ -55,6 +55,7 @@ from .registry import (
     ProviderSpec,
     build_default_registry,
 )
+from .service import ChainService
 
 __all__ = [
     # models
@@ -80,6 +81,8 @@ __all__ = [
     "PROVIDER_CONFIG_PATH",
     "ENV_ACTIVE_PROVIDER",
     "DEFAULT_PROVIDER_ID",
+    # async façade
+    "ChainService",
     # errors
     "OptionsProviderError",
     "USER_MESSAGES",
