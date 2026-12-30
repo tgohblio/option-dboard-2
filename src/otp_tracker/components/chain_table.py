@@ -30,11 +30,16 @@ from ..formatting import EMPTY
 if TYPE_CHECKING:  # pragma: no cover - typing only; the runtime path is duck-typed
     from ..providers.models import OptionQuoteRecord, OptionsChain
 
-__all__ = ["PANEL_WIDTH", "build_chain_tables"]
+__all__ = ["PANEL_HEIGHT", "PANEL_WIDTH", "build_chain_tables"]
 
 #: Fixed panel width so the two tables sit side by side on wide windows and
 #: wrap (never overflow) on narrow ones (§12.6, §12.7).
 PANEL_WIDTH = 580
+
+#: Fixed panel height: fits the 1100x700 minimum window below the toolbar and
+#: gives each ``DataTable2`` a bounded viewport, so long chains scroll inside
+#: the panel (sticky header via ``fixed_top_rows=1``) instead of overflowing.
+PANEL_HEIGHT = 480
 
 
 class _Column(NamedTuple):
@@ -168,11 +173,12 @@ def _side_panel(
     return ft.Container(
         key=side_key,
         width=PANEL_WIDTH,
+        height=PANEL_HEIGHT,
         padding=8,
         border_radius=6,
         bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
         content=ft.Column(
-            spacing=6,
+            spacing=8,
             controls=[
                 ft.Text(title, size=13, weight=ft.FontWeight.BOLD),
                 fdt.DataTable2(
@@ -188,6 +194,7 @@ def _side_panel(
                     divider_thickness=0.5,
                     visible_horizontal_scroll_bar=True,
                     empty=ft.Text(empty_text, size=12, color=ft.Colors.GREY_700),
+                    expand=True,
                 ),
             ],
         ),

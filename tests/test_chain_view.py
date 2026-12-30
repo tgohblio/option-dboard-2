@@ -174,6 +174,28 @@ def test_toolbar_is_wrapping_and_responsive(stub_page):
     assert toolbar.run_spacing == 8
     body = by_key(root, "chain-table-slot").content
     assert body.expand is True  # table area absorbs the remaining height
+    # Spacing stays on the 8/12/16 scale (§12.7); title typography is bold.
+    assert by_key(root, "chain-root").spacing == 12
+    title = by_key(root, "chain-title")
+    assert title.size == 18
+    assert title.weight is not None
+
+
+def test_loading_dims_the_previous_tables_without_blankning_them(stub_page):
+    """§12.5 row 4: previous tables stay on screen at opacity 0.5 while loading."""
+    service = StubProviderService()
+    screen, root = make_screen(stub_page, service)
+    asyncio.run(screen.load_current())
+    holder = by_key(root, "chain-panels-holder")
+    assert holder.visible is True
+    assert holder.opacity == 1.0
+
+    screen.state.loading = True  # simulate an in-flight refetch of the same chain
+    screen.render()
+    assert holder.opacity == 0.5
+    assert by_key(root, "chain-loading").visible is True
+    assert by_key(root, "chain-provider-select").disabled is True
+    assert by_key(root, "chain-notice").visible is False  # no alarming notice mid-refetch
 
 
 # --------------------------------------------------------------------------- #
