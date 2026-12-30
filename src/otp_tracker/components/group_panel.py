@@ -595,11 +595,17 @@ class GroupPanel:
                     stock=stock,
                     clear_stock=stock is None,
                 )
+                remaining = self.state.find_group(editing_id)
+                watch_ids = list(remaining.leg_ids) if remaining is not None else []
                 message = "Group updated"
+                if remaining is None:
+                    # Removing the last member deletes the group; stop the watch.
+                    self.state.stop_live_refresh()
             else:
                 group = self.state.create_group(
                     template_id, self.name_field.value or "", leg_ids, stock
                 )
+                watch_ids = leg_ids
                 message = f"Created “{group.name}”"
         except GroupError as exc:
             self._render_issues()
@@ -607,8 +613,20 @@ class GroupPanel:
             self._flush()
             return
 
+        if watch_ids:
+            # Confirmation starts the live watch on the confirmed legs.  A new
+            # confirmation replaces the previous focus instead of stacking one.
+            if self.state.start_live_refresh(watch_ids):
+                message = f"{message} · live refresh every 1s"
+        elif editing_id:
+            self.state.stop_live_refresh()
+
         self._reset_form()
         self._notify(message)
+        # Re-render the strip/banner so the Live indicator reflects the new focus,
+        # then rebuild the group cards (structural change).
+        if callable(getattr(self.state, "strategy_refresh", None)):
+            self.state.strategy_refresh()
         self.refresh()
 
     def _reset_form(self) -> None:

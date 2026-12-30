@@ -63,6 +63,12 @@ def build_app(page: ft.Page) -> ft.Control:
 
     def navigate(route: str) -> None:
         index = _ROUTE_TO_INDEX.get(route, 0)
+        if route != "/strategies":
+            # Leaving the Strategies view ends the 1 s watch; the underlying
+            # refresh loop keeps running on its normal cadence.
+            stop = getattr(state, "stop_live_refresh", None)
+            if callable(stop):
+                stop()
         rail.selected_index = index
         content.content = _build_view(ROUTES[index], page)
         page.update()

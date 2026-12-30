@@ -25,7 +25,7 @@ from collections import deque
 from contextlib import suppress
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Mapping, Sequence
+from typing import Any, Awaitable, Callable, Iterable, Mapping, Sequence
 
 from ..models import MarketState
 from . import decode
@@ -96,6 +96,10 @@ RESOLUTION_BUDGET_PER_MINUTE = 20
 _AUTH_RECHECK_SECONDS = 60.0
 _MIN_REFRESH_SECONDS = 5.0
 _MAX_REFRESH_SECONDS = 300.0
+#: Cadence used while a confirmed strategy is being watched.  The service loop
+#: is single-threaded, so this is a scheduling change only — the tick guard and
+#: the single-flight lock in ``refresh_once`` still prevent overlap.
+_FOCUS_INTERVAL_SECONDS = 1.0
 #: §8.7: a quote older than this is "very stale" and drives the stale banner.
 _VERY_STALE_SECONDS = 900.0
 
@@ -148,6 +152,10 @@ class LiveDataService:
         self._resolution_times: deque[float] = deque()
         self._cursor = 0
         self._last_success: datetime | None = None
+        #: Legs watched after a strategy is confirmed.  Empty means "refresh the
+        #: whole book on the normal cadence".
+        self._focus_ids: set[str] = set()
+        self._wake: asyncio.Event | None = None
 
     # ------------------------------------------------------------------ status
     @property
@@ -157,6 +165,50 @@ class LiveDataService:
     @property
     def refresh_seconds(self) -> float:
         return self._refresh_seconds
+
+    @property
+    def is_focused(self) -> bool:
+        """True while a confirmed strategy is being watched at the fast cadence."""
+        return bool(self._focus_ids)
+
+    @property
+    def focused_leg_ids(self) -> frozenset[str]:
+        return frozenset(self._focus_ids)
+
+    def focus_legs(self, leg_ids: Iterable[str]) -> bool:
+        """Watch ``leg_ids`` on a ~1 s cadence until :meth:`clear_focus`.
+
+        Returns False (and leaves the current mode untouched) when the ids are
+        empty, live data is disabled, or none of the ids is quotable right now.
+        The loop is never started twice: this only retargets the single running
+        loop and wakes it for an immediate tick.
+        """
+        ids = {str(leg_id) for leg_id in leg_ids if leg_id}
+        if not ids or self.config.mode == "off":
+            return False
+        try:
+            targets = list(self.sink.quote_targets())
+        except Exception:  # noqa: BLE001 - a broken sink must not block confirmation
+            self.log.exception("could not read quote targets for live focus")
+            return False
+        if not any(target.leg_id in ids for target in targets):
+            return False
+        self._focus_ids = ids
+        self._ensure_wake().set()
+        return True
+
+    def clear_focus(self) -> bool:
+        """Return to the normal cadence/target set.  Returns True if focused."""
+        if not self._focus_ids:
+            return False
+        self._focus_ids = set()
+        self._ensure_wake().set()
+        return True
+
+    def _ensure_wake(self) -> asyncio.Event:
+        if self._wake is None:
+            self._wake = asyncio.Event()
+        return self._wake
 
     def set_refresh_seconds(self, seconds: float) -> float:
         """Runtime override from the IB dialog (clamped to 5–300 s)."""
@@ -180,11 +232,19 @@ class LiveDataService:
             return
         self._running = True
         stop = self._stop_event or asyncio.Event()
+        wake = self._ensure_wake()
+        wake.clear()
         try:
             while not stop.is_set():
                 await self.refresh_once()
-                delay = 60.0 if self.config.mode == "off" else self._next_delay()
-                await self._wait(stop, delay)
+                if self.is_focused:
+                    delay = _FOCUS_INTERVAL_SECONDS
+                else:
+                    delay = 60.0 if self.config.mode == "off" else self._next_delay()
+                # A focus change (or clear) sets ``wake`` and ticks immediately;
+                # otherwise the loop waits out the normal cadence.
+                await self._wait(stop, delay, wake)
+                wake.clear()
         except asyncio.CancelledError:
             raise
         finally:
@@ -192,6 +252,7 @@ class LiveDataService:
 
     async def stop(self) -> None:
         """Cancel the loop and await it; safe to call when never started."""
+        self.clear_focus()
         if self._stop_event is not None:
             self._stop_event.set()
         task, self._task = self._task, None
@@ -288,6 +349,10 @@ class LiveDataService:
             self._last_tickle = now
 
         targets = list(self.sink.quote_targets())
+        if self._focus_ids:
+            # Confirmed strategy: only the watched legs are quoted, so a slow
+            # response cannot delay or crowd out the rest of the book.
+            targets = [target for target in targets if target.leg_id in self._focus_ids]
         received = datetime.fromtimestamp(self._wall_clock(), tz=timezone.utc)
         if not targets:
             self._mark_success(received)
@@ -683,16 +748,23 @@ class LiveDataService:
         jitter = 0.9 + 0.2 * float(self._random())
         return max(_MIN_REFRESH_SECONDS, self._refresh_seconds * jitter)
 
-    async def _wait(self, stop: asyncio.Event, delay: float) -> None:
-        """Sleep ``delay`` but wake immediately when ``stop`` is set."""
+    async def _wait(
+        self,
+        stop: asyncio.Event,
+        delay: float,
+        wake: asyncio.Event | None = None,
+    ) -> None:
+        """Sleep ``delay`` but wake immediately when ``stop`` or ``wake`` is set."""
         if delay <= 0:
             return
         waiter = asyncio.ensure_future(stop.wait())
-        sleeper = asyncio.ensure_future(self._sleep(delay))
+        watchers: list[asyncio.Future] = [waiter, asyncio.ensure_future(self._sleep(delay))]
+        if wake is not None:
+            watchers.append(asyncio.ensure_future(wake.wait()))
         try:
-            await asyncio.wait({waiter, sleeper}, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(set(watchers), return_when=asyncio.FIRST_COMPLETED)
         finally:
-            for pending in (waiter, sleeper):
+            for pending in watchers:
                 if not pending.done():
                     pending.cancel()
                     try:

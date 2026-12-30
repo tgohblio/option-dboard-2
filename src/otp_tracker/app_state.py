@@ -77,6 +77,10 @@ class AppState(GroupsMixin):
     contract_table: Any = None  # ContractTableView on the Strategies route
     strategy_refresh: Any = None  # callable() that re-renders strip + banner
 
+    #: Legs quoted on the ~1 s cadence after a strategy is confirmed.
+    #: Empty means the normal whole-book cadence applies.
+    live_focus_ids: set[str] = field(default_factory=set)
+
     _autosave_pending: bool = False
     _autosave_running: bool = False
     _revision: int = 0
@@ -175,6 +179,9 @@ class AppState(GroupsMixin):
         the ephemeral selection/group-edit UI state are dropped instead of being
         left dangling until the next boot.
         """
+        if self.live_focus_ids:
+            # Row identity changes: the watched legs no longer exist.
+            self.stop_live_refresh()
         self.portfolio = portfolio
         self.ledger = ledger
         self.source = source
@@ -301,12 +308,56 @@ class AppState(GroupsMixin):
         if not applied:
             return
         self.market_loading = False
+        # Update only the rows that actually received a quote; the table's
+        # in-place bindings keep scroll/focus stable and avoid re-rendering the
+        # whole book on every tick.
         if self.contract_table is not None:
-            self.contract_table.update_market(self.projected_legs())
+            projected = {leg.leg_id: leg for leg in self.projected_legs()}
+            fresh = [projected[leg_id] for leg_id in updates if leg_id in projected]
+            if fresh:
+                self.contract_table.update_market(fresh)
         if callable(self.strategy_refresh):
             self.strategy_refresh()
         if self.page is not None:
             self.page.update()
+
+    def start_live_refresh(self, leg_ids: Iterable[str]) -> bool:
+        """Watch ``leg_ids`` on the ~1 s cadence after a strategy is confirmed.
+
+        The request goes through the live-data service (the same abstraction the
+        "Refresh now" button uses), so the configured adapter/provider stays in
+        one place.  Returns False when there is no live service, live data is
+        disabled, or none of the ids is quotable; the caller keeps showing
+        cached values in that case.  Starting a new confirmation replaces the
+        previous focus (no timer is left running).
+        """
+        ids = {str(leg_id) for leg_id in leg_ids if leg_id}
+        if not ids:
+            return False
+        service = getattr(self, "live_service", None)
+        focus = getattr(service, "focus_legs", None)
+        if not callable(focus):
+            return False
+        try:
+            if not focus(ids):
+                return False
+        except Exception:  # noqa: BLE001 - live refresh must never break a confirmation
+            return False
+        self.live_focus_ids = ids
+        return True
+
+    def stop_live_refresh(self) -> bool:
+        """Return to the normal refresh cadence; True if a watch was running."""
+        service = getattr(self, "live_service", None)
+        clear = getattr(service, "clear_focus", None)
+        if callable(clear):
+            try:
+                clear()
+            except Exception:  # noqa: BLE001 - cleanup must never raise
+                pass
+        was_focused = bool(self.live_focus_ids)
+        self.live_focus_ids = set()
+        return was_focused
 
     def on_market_status(self, status: Any) -> None:
         """Mirror the live-data ``ConnectionStatus`` into the Strategies banner."""

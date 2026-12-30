@@ -122,10 +122,58 @@ def banner_spec(state: Any) -> tuple[str, str, bool]:
     return "info", "Waiting for market data…", True
 
 
-def build_status_banner(state: Any) -> ft.Control:
-    """The single banner container above the table (§10.6)."""
+def build_status_banner(
+    state: Any, on_stop: Any | None = None
+) -> ft.Control:
+    """The single banner container above the table (§10.6).
+
+    When a confirmed strategy is being watched, the banner gains a subtle
+    "Live 1s" pill and an explicit Stop control so the user can end the fast
+    cadence without navigating away.
+    """
     severity, text, spinner = banner_spec(state)
     bgcolor, fgcolor, icon = _SEVERITY.get(severity, _SEVERITY["info"])
+    controls: list[ft.Control] = [
+        ft.Icon(icon, size=15, color=fgcolor),
+        ft.Text(text, key="strategy-banner-text", size=12, color=fgcolor, expand=True),
+        ft.ProgressRing(
+            key="strategy-banner-spinner",
+            width=14,
+            height=14,
+            stroke_width=2,
+            color=fgcolor,
+            visible=spinner,
+        ),
+    ]
+    if getattr(state, "live_focus_ids", None):
+        controls.append(
+            ft.Container(
+                content=ft.Row(
+                    spacing=4,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Container(width=8, height=8, border_radius=4, bgcolor=fgcolor),
+                        ft.Text(
+                            "Live 1s",
+                            size=11,
+                            color=fgcolor,
+                            weight=ft.FontWeight.BOLD,
+                        ),
+                    ],
+                ),
+                bgcolor=ft.Colors.WHITE_60,
+                border_radius=10,
+                padding=ft.Padding.symmetric(horizontal=6, vertical=2),
+            )
+        )
+        if on_stop is not None:
+            controls.append(
+                ft.TextButton(
+                    "Stop live",
+                    key="strategy-live-stop",
+                    on_click=on_stop,
+                )
+            )
     return ft.Container(
         key="strategy-banner",
         bgcolor=bgcolor,
@@ -133,18 +181,7 @@ def build_status_banner(state: Any) -> ft.Control:
         padding=ft.Padding.symmetric(horizontal=8, vertical=5),
         content=ft.Row(
             spacing=8,
-            controls=[
-                ft.Icon(icon, size=15, color=fgcolor),
-                ft.Text(text, key="strategy-banner-text", size=12, color=fgcolor, expand=True),
-                ft.ProgressRing(
-                    key="strategy-banner-spinner",
-                    width=14,
-                    height=14,
-                    stroke_width=2,
-                    color=fgcolor,
-                    visible=spinner,
-                ),
-            ],
+            controls=controls,
         ),
     )
 
@@ -214,7 +251,7 @@ def build_strategy_view(page: ft.Page) -> ft.Control:
     status_line = ft.Text(state.status, key="strategy-status", size=12, color=ft.Colors.GREY_800)
 
     def render_banner() -> None:
-        banner_slot.content = build_status_banner(state)
+        banner_slot.content = build_status_banner(state, on_stop_live)
 
     def refresh_strip(message: str | None = None) -> None:
         """Recompute the selection strip + banner.  Never flushes (§2.3)."""
@@ -249,6 +286,14 @@ def build_strategy_view(page: ft.Page) -> ft.Control:
             state.set_status(message)
         status_line.value = state.status
         render_banner()
+
+    def on_stop_live(_event: Any = None) -> None:
+        """Explicit stop: drop the 1 s focus and return to the normal cadence."""
+        if state.stop_live_refresh():
+            refresh_strip("Live refresh stopped")
+        else:
+            refresh_strip("Live refresh is not running")
+        page.update()
 
     table.on_selection_change = refresh_strip
     state.strategy_refresh = refresh_strip
