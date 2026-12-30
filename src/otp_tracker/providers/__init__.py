@@ -12,6 +12,7 @@ step; this module never re-exports anything outside the frozen list.
 
 from __future__ import annotations
 
+from .base import OptionsDataProvider
 from .errors import (
     CODE_EMPTY_CHAIN,
     CODE_FORBIDDEN,
@@ -40,6 +41,11 @@ from .models import (
     coerce_expiry,
     normalize_ticker,
 )
+from .registry import (
+    ProviderRegistry,
+    ProviderSpec,
+    build_default_registry,
+)
 
 __all__ = [
     # models
@@ -52,6 +58,11 @@ __all__ = [
     "STALE_TRADE_DAYS",
     "normalize_ticker",
     "coerce_expiry",
+    # interface + registry
+    "OptionsDataProvider",
+    "ProviderSpec",
+    "ProviderRegistry",
+    "build_default_registry",
     # errors
     "OptionsProviderError",
     "USER_MESSAGES",
